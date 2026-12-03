@@ -70,6 +70,8 @@ def seed_permissions(db: Session):
     
     # Add special/legacy permissions for backward compatibility
     legacy_permissions = [
+        ("calendar.read", "View Calendar", "View patient care schedules", "calendar"),
+        ("calendar.manage", "Manage Calendar", "Manage events and care responsibility windows", "calendar"),
         ("medications.administer", "Administer Medications", "Record medication administration", "medications"),
         ("care_tasks.perform", "Perform Care Tasks", "Record care task completion", "care_tasks"),
         ("vitals.record", "Record Vitals", "Manually record vital signs", "vitals"),
@@ -102,6 +104,7 @@ def seed_roles(db: Session):
             "display_name": "System Administrator",
             "description": "Full system access with all permissions",
             "permissions": [
+                "calendar.read", "calendar.manage",
                 # Full CRUD on all sections
                 "patients.create", "patients.read", "patients.update", "patients.delete",
                 "medications.create", "medications.read", "medications.update", "medications.delete", "medications.administer",
@@ -124,6 +127,7 @@ def seed_roles(db: Session):
             "display_name": "Registered Nurse",
             "description": "Full clinical access for nursing duties",
             "permissions": [
+                "calendar.read", "calendar.manage",
                 "patients.read", "patients.update",
                 "medications.create", "medications.read", "medications.update", "medications.administer",
                 "care_tasks.create", "care_tasks.read", "care_tasks.update", "care_tasks.perform",
@@ -143,6 +147,7 @@ def seed_roles(db: Session):
             "display_name": "Caregiver",
             "description": "Standard care duties and documentation",
             "permissions": [
+                "calendar.read",
                 "patients.read",
                 "medications.read", "medications.administer",
                 "care_tasks.read", "care_tasks.perform",
@@ -159,6 +164,7 @@ def seed_roles(db: Session):
             "display_name": "Family Member",
             "description": "View-only access with limited recording capabilities",
             "permissions": [
+                "calendar.read",
                 "patients.read",
                 "medications.read",
                 "care_tasks.read",

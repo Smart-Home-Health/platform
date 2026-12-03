@@ -56,6 +56,7 @@ from modules.mqtt_module import MQTTModule
 from modules.state_module import StateModule
 
 # Import route modules
+from routes import care_calendar, calendar_subscriptions
 from routes import schedule_reminders, schedule_manager, event_diaries, core, settings, vitals, medications, care_tasks, equipment, monitoring, mqtt, status, patients, nutrition, businesses, providers, auth, users, schedule, dashboard, symptoms, diagnoses, implants, dme_shipments, account, integrations, integration_imports, frigate as frigate_routes, readers, backup, analysis, reports, messages, system, security, environment, ha_auth, home_assistant as home_assistant_routes
 
 # Import legacy components
@@ -64,6 +65,7 @@ from db import get_db
 from crud.settings import get_setting, save_setting
 
 # Import auth components
+from utils.calendar_feed_url import CalendarFeedLogFilter
 from middleware import AuthenticationMiddleware
 from admin_mcp import register_admin_mcp
 from rate_limit import RateLimitMiddleware
@@ -80,6 +82,7 @@ logger = logging.getLogger("app")
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
+logging.getLogger("uvicorn.access").addFilter(CalendarFeedLogFilter())
 
 # FastAPI app setup
 app = FastAPI()
@@ -114,6 +117,9 @@ app.include_router(settings.router)
 app.include_router(vitals.router)
 app.include_router(medications.router)
 app.include_router(care_tasks.router)
+app.include_router(care_calendar.router)
+app.include_router(calendar_subscriptions.management)
+app.include_router(calendar_subscriptions.feed)
 app.include_router(equipment.router)
 app.include_router(monitoring.router)
 app.include_router(mqtt.router)
@@ -371,6 +377,10 @@ async def startup_event():
     asyncio.create_task(alert_sweep_loop())
     logger.info("[main] Alert sweeper started")
 
+    from modules.calendar_coverage import calendar_coverage_loop
+    app.state.stop_calendar_coverage = asyncio.Event()
+    app.state.calendar_coverage_task = asyncio.create_task(calendar_coverage_loop(app.state.stop_calendar_coverage))
+
     logger.info("[main] Event-driven system startup complete")
 
 
@@ -406,6 +416,11 @@ async def nutrition_scheduled_updater():
 async def shutdown_event():
     logger.info("[main] Shutting down event-driven system")
     
+    coverage_task = getattr(app.state, "calendar_coverage_task", None)
+    if coverage_task is not None:
+        app.state.stop_calendar_coverage.set()
+        await coverage_task
+
     # Shutdown MQTT service
     shutdown_mqtt_service()
     

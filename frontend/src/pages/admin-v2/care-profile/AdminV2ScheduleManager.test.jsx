@@ -55,7 +55,9 @@ beforeEach(() => {
     }
     if (path.endsWith('/preview')) {
       return Response.json({
-        feeds: [{ name: 'Overnight', scheduled_time: '2026-11-25T23:00:00Z',
+        feeds: [{ name: 'Lunch', scheduled_time: '2026-11-25T17:00:00Z', effective_time: '2026-11-25T18:00:00Z',
+          completed: true, completed_at: null, status: 'covered' },
+        { name: 'Overnight', scheduled_time: '2026-11-25T23:00:00Z',
           effective_time: '2026-11-26T00:00:00Z', overnight_target_at: '2026-11-25T23:30:00Z',
           overnight_delayed: true, timing_reason: 'Keeps the selected gap after lunch.' }],
         suggestion: null,
@@ -105,6 +107,8 @@ describe('Schedule Manager', () => {
     fireEvent.change(screen.getByLabelText(/Preferred latest start/), { target: { value: '21:30' } });
     fireEvent.click(screen.getByRole('button', { name: 'Preview today' }));
     expect(await screen.findByText(/Review timing/)).toBeVisible();
+    expect(screen.getByText(/· Calendar covered /)).toBeVisible();
+    expect(screen.queryByText(/· Started /)).toBeNull();
     const preview = requests.find((r) => r.path.endsWith('/preview'));
     expect(preview.body).toEqual({ ...baseSettings, feeds_enabled: true, feed_schedule_ids: [2, 7],
       min_gap_minutes: 95, overnight_schedule_id: 7, overnight_target: '21:30' });

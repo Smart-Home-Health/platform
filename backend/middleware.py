@@ -25,6 +25,8 @@ import jwt
 import os
 import logging
 
+from utils.calendar_feed_url import FEED_PATH, FEED_PREFIX
+
 logger = logging.getLogger(__name__)
 
 SECRET_KEY = os.getenv("JWT_SECRET_KEY", "change-this-secret-key-in-production")
@@ -80,6 +82,7 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
         # affects the unified production image — but it's harmless either way.)
         is_public = (
             path == "/"
+            or (request.method in ("GET", "HEAD") and path == FEED_PATH)
             or not path.startswith("/api")
             or any(
                 path.startswith(public_path)
@@ -110,6 +113,8 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
 
         # No valid token at all — require authentication
         if payload is None:
+            if path.startswith(FEED_PREFIX):
+                path = FEED_PREFIX + "[private]"
             logger.debug(f"No valid token for protected route: {path}")
             return JSONResponse(
                 status_code=status.HTTP_401_UNAUTHORIZED,

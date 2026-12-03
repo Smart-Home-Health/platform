@@ -66,7 +66,7 @@ def _plan_day(rows, schedules, logs_by_slot, settings, overrides, tz, now, reser
         slot = row['schedule_id'], row['scheduled_time']
         duration[slot] = _duration(schedules[row['schedule_id']], row['components'], logs_by_slot[slot])
         row['managed_feed'] = True
-        if row['completed']:
+        if row.get('completed_at'):
             actual = make_utc(datetime.fromisoformat(row['completed_at']))
             row.update(effective_time=actual, timing_reason="Recorded start.")
             end = _reservation(actual, duration[slot], row['name'], gap)
@@ -77,7 +77,14 @@ def _plan_day(rows, schedules, logs_by_slot, settings, overrides, tz, now, reser
         original = row['scheduled_time']
         today = now.astimezone(tz).date()
         live_day = original.astimezone(tz).date() == today
-        if not row['completed']:
+        if row.get('status') == 'covered':
+            # Keep the planned spacing from the covered slot. It is closed,
+            # but it has no recorded feeding time or measured intake.
+            row['timing_reason'] = "Calendar covered."
+            planned = _reservation(row['effective_time'], duration[row['schedule_id'], original], row['name'], gap)
+            if reservation is None or planned[0] > reservation[0]:
+                reservation = planned
+        elif not row['completed']:
             effective, reason = original, "Usual start time."
             override = overrides.get((row['schedule_id'], original))
             if override:
@@ -143,7 +150,7 @@ def apply_feed_timing(db, rows, patient_id, settings, schedules, day_start, tz, 
     # Once a feed on the new care day actually starts, earlier outstanding
     # entries are history. Only recorded previous-day runs still occupy the
     # pump. Before that, an outstanding overnight can still bridge midnight.
-    new_day_started = any(r['completed'] and make_utc(datetime.fromisoformat(r['completed_at'])) <= now
+    new_day_started = any(r.get('completed_at') and make_utc(datetime.fromisoformat(r['completed_at'])) <= now
                           for r in managed)
     for schedule in selected.values():
         components = schedule_components_as_intake_items(schedule)
@@ -155,6 +162,8 @@ def apply_feed_timing(db, rows, patient_id, settings, schedules, day_start, tz, 
                                  scheduled_time=instant, completed=bool(entries),
                                  completed_at=entries[-1].consumed_at.isoformat() if entries else None))
     from crud.feed_start_overrides import get_start_overrides
+    from crud.calendar_coverage import mark_calendar_covered
+    mark_calendar_covered(db, patient_id, 'nutrition', previous, previous_start, day_start)
     previous_overrides = get_start_overrides(db, patient_id, previous_start, [r['scheduled_time'] for r in previous])
     reservation = _plan_day(previous, selected, logs, settings, previous_overrides, tz, now, reservation)
     overrides = get_start_overrides(db, patient_id, day_start, [r['scheduled_time'] for r in managed])

@@ -31,7 +31,7 @@ import { BathroomCheckCard } from './care-profile/BathroomCheckCard';
 import {
   feedTarget, rowIsValid, rowToItemPayload, rowsFromScheduleRow,
 } from '../../components/nutrition/intakeItemRows';
-import config from '../../config';
+import config, { apiFetch } from '../../config';
 import { useAuth } from '../../contexts/AuthContext';
 import { useAdminPatient } from '../../contexts/AdminPatientContext';
 import {
@@ -79,6 +79,22 @@ function withLocalTimes(item) {
   };
 }
 
+function CalendarItemDetails({ item, onRecord, onReopen }) {
+  const assignment = item.responsible_user_name && `Assigned to ${item.responsible_user_name}`;
+  if (item.status !== 'covered') {
+    return assignment && <span className="admin-v2-schedule-item-category">{assignment}</span>;
+  }
+  return (
+    <div className="schedule-calendar-details">
+      <span>{['Calendar covered', assignment, item.calendar_coverage?.title].filter(Boolean).join(' · ')}</span>
+      {onRecord && <button type="button" className="cfg-ghost" onClick={onRecord}>Record actual care</button>}
+      {onReopen && item.calendar_coverage?.can_reopen && (
+        <button type="button" className="cfg-ghost" onClick={onReopen}>Reopen</button>
+      )}
+    </div>
+  );
+}
+
 function ScheduleItemHeading({ item }) {
   const { scheduledAt, completedAt, effectiveAt } = item;
   let text = `${String(item.hour).padStart(2, '0')}:${String(item.minute).padStart(2, '0')}`;
@@ -101,7 +117,7 @@ function ScheduleItemHeading({ item }) {
   return <>
     <span className="admin-v2-schedule-item-time" title={title}><ClockIcon size={12} />{text}</span>
     <span className="admin-v2-schedule-item-name">{item.name}</span>
-    {item.reminder_state === 'missed' && <span className="admin-v2-badge admin-v2-badge-overdue">Missed</span>}
+    {!item.completed && item.reminder_state === 'missed' && <span className="admin-v2-badge admin-v2-badge-overdue">Missed</span>}
     {item.remind_at && !item.completed && <span className="schedule-timing-reason schedule-original-due">
       Reminder · Originally due {reminderDateLabel(item.original_due_at ?? item.scheduled_time)}
     </span>}
@@ -254,7 +270,8 @@ export function DailySchedule({ patient: selectedPatient, category, onChange, re
   const canCompleteNutrition = canRecordSchedule(user, 'nutrition');
 
   const scrollContainerRef = useRef(null);
-  const requestNumber = useRef(0);
+  const requestRef = useRef(null);
+  const refreshRef = useRef(null);
   const scrolledDay = useRef(null);
 
   // Schedule date state
@@ -405,16 +422,21 @@ export function DailySchedule({ patient: selectedPatient, category, onChange, re
     setReminder(null);
     setFixedCheck(null);
     setShowCompleteModal(false);
+    refreshRef.current = fetchSchedule;
     fetchSchedule();
     const refresh = () => {
-      if (!document.hidden && isToday(selectedDate)) fetchSchedule(true);
+      if (!document.hidden && !requestRef.current && isToday(selectedDate)) fetchSchedule(true);
     };
     const timer = window.setInterval(refresh, 60000);
     window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
     return () => {
-      requestNumber.current += 1;
+      requestRef.current?.abort();
+      requestRef.current = null;
+      refreshRef.current = null;
       window.clearInterval(timer);
       window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reload when the visible patient, day, category or external refresh changes
   }, [selectedPatient, selectedDate, category, refreshKey, active]);
@@ -434,12 +456,14 @@ export function DailySchedule({ patient: selectedPatient, category, onChange, re
 
   const fetchSchedule = async (background = false) => {
     if (!selectedPatient) return;
-    const request = ++requestNumber.current;
-    
+    requestRef.current?.abort();
+    const request = new AbortController();
+    requestRef.current = request;
+
     try {
       if (!background) setLoading(true);
       setError(null);
-      
+
       const dateParam = formatDateForApi(selectedDate);
       // Pass user's TZ offset (minutes user-local is ahead of UTC). The backend
       // uses this to compute the user-local day's UTC range so cron firings,
@@ -455,12 +479,12 @@ export function DailySchedule({ patient: selectedPatient, category, onChange, re
       if (category) params.set('category', category);
       const response = await fetch(
         `${config.apiUrl}/api/schedule/daily?${params}`,
-        { credentials: 'include' }
+        { credentials: 'include', signal: request.signal }
       );
 
       if (response.ok) {
         const data = await response.json();
-        if (request !== requestNumber.current) return;
+        if (request.signal.aborted) return;
         const nutrition = (showNutrition ? data.nutrition || [] : []).map(withLocalTimes).filter(row =>
           !row.is_yesterday || (row.managed_feed && !row.remind_at && row.effectiveAt?.toDateString() === selectedDate.toDateString()));
         setScheduleZone(data.timezone);
@@ -469,14 +493,23 @@ export function DailySchedule({ patient: selectedPatient, category, onChange, re
           nutrition,
           care_tasks: (showTasks ? data.care_tasks || [] : []).filter(row => !row.is_yesterday).map(withLocalTimes),
         });
-      } else if (request === requestNumber.current) {
+      } else if (!request.signal.aborted) {
+        if (!background || [401, 403, 404].includes(response.status)) {
+          setScheduleData({ medications: [], nutrition: [], care_tasks: [] });
+        }
         setError('Failed to load schedule');
       }
     } catch (err) {
-      if (request === requestNumber.current) setError('Error connecting to server');
-      console.error('Error fetching schedule:', err);
+      if (!request.signal.aborted) {
+        if (!background) setScheduleData({ medications: [], nutrition: [], care_tasks: [] });
+        setError('Error connecting to server');
+        console.error('Error fetching schedule:', err);
+      }
     } finally {
-      if (request === requestNumber.current) setLoading(false);
+      if (requestRef.current === request) {
+        requestRef.current = null;
+        setLoading(false);
+      }
     }
   };
 
@@ -486,7 +519,7 @@ export function DailySchedule({ patient: selectedPatient, category, onChange, re
 
   const refreshAfterWrite = () => {
     onChange?.();
-    return fetchSchedule(true);
+    return refreshRef.current?.(true);
   };
 
   // Open completion modal for a single item
@@ -511,7 +544,7 @@ export function DailySchedule({ patient: selectedPatient, category, onChange, re
   };
 
   const openCompleteModal = (type, item) => {
-    if (item.completed) return;
+    if (item.completed && item.status !== 'covered') return;
     
     setCompleteModalData({
       type,
@@ -717,6 +750,19 @@ export function DailySchedule({ patient: selectedPatient, category, onChange, re
   // Legacy handlers that now open modal (keeping for backwards compatibility if needed)
   const handleCompleteItem = (type, item) => {
     openCompleteModal(type, item);
+  };
+
+  const reopenCoverage = async (item) => {
+    try {
+      const response = await apiFetch(
+        `${config.apiUrl}/api/patients/${selectedPatient.id}/calendar/coverage/${item.calendar_coverage.id}/reopen`,
+        { method: 'POST' }
+      );
+      if (!response.ok) throw new Error('Could not reopen this occurrence.');
+      await refreshAfterWrite();
+    } catch (err) {
+      setError(err.message);
+    }
   };
 
   // ---- Post-feed flush follow-up ----
@@ -983,8 +1029,10 @@ export function DailySchedule({ patient: selectedPatient, category, onChange, re
   const completedMeds = scheduleData.medications.filter(m => !m.is_prn && (!m.in_grace || m.remind_at) && m.completed).length;
   const totalNutrition = scheduleData.nutrition.filter(n => !n.is_prn && !n.is_yesterday).length;
   const completedNutrition = scheduleData.nutrition.filter(n => !n.is_prn && !n.is_yesterday && n.completed).length;
+  const coveredNutrition = scheduleData.nutrition.filter(n => !n.is_yesterday && n.status === 'covered').length;
   const totalTasks = scheduleData.care_tasks.filter(t => !t.is_prn).length;
   const completedTasks = scheduleData.care_tasks.filter(t => !t.is_prn && t.completed).length;
+  const coveredTasks = scheduleData.care_tasks.filter(t => t.status === 'covered').length;
 
   // One medication row. Shared by the Overdue band and the hour rows.
   const renderMedRow = (med, idx) => {
@@ -1005,6 +1053,7 @@ export function DailySchedule({ patient: selectedPatient, category, onChange, re
         >
           <div className="admin-v2-schedule-item-header">
             <ScheduleItemHeading item={med} />
+            <CalendarItemDetails item={med} />
             {med.in_grace && !med.remind_at && med.reminder_state !== 'missed' && (
               <span className="admin-v2-badge admin-v2-badge-overdue" title={graceTitle(med)}>
                 {overdueLabel(med)}
@@ -1138,7 +1187,7 @@ export function DailySchedule({ patient: selectedPatient, category, onChange, re
                 </div>
                 <div className="admin-v2-stat-info">
                   <h4>{completedNutrition}/{totalNutrition}</h4>
-                  <p>Nutrition</p>
+                  <p>Nutrition{coveredNutrition > 0 && ` · ${coveredNutrition} covered`}</p>
                 </div>
               </button>
               <button
@@ -1152,7 +1201,7 @@ export function DailySchedule({ patient: selectedPatient, category, onChange, re
                 </div>
                 <div className="admin-v2-stat-info">
                   <h4>{completedTasks}/{totalTasks}</h4>
-                  <p>Care Tasks</p>
+                  <p>Care Tasks{coveredTasks > 0 && ` · ${coveredTasks} covered`}</p>
                 </div>
               </button>
             </div>}
@@ -1177,13 +1226,13 @@ export function DailySchedule({ patient: selectedPatient, category, onChange, re
                       <NutritionIcon size={16} />
                       <span className="admin-v2-schedule-col-long">Nutrition</span>
                       <span className="admin-v2-schedule-col-short">Nutrition</span>
-                      {category && <span aria-label="Completed of scheduled">{completedNutrition}/{totalNutrition}</span>}
+                      {category && <span aria-label="Completed of scheduled">{completedNutrition}/{totalNutrition}{coveredNutrition > 0 && ` · ${coveredNutrition} covered`}</span>}
                     </div>}
                     {showTasks && <div className="admin-v2-schedule-col tasks">
                       <TasksIcon size={16} />
                       <span className="admin-v2-schedule-col-long">Care Tasks</span>
                       <span className="admin-v2-schedule-col-short">Tasks</span>
-                      {category && <span aria-label="Completed of scheduled">{completedTasks}/{totalTasks}</span>}
+                      {category && <span aria-label="Completed of scheduled">{completedTasks}/{totalTasks}{coveredTasks > 0 && ` · ${coveredTasks} covered`}</span>}
                     </div>}
                   </div>
 
@@ -1298,14 +1347,16 @@ export function DailySchedule({ patient: selectedPatient, category, onChange, re
                                         else if (item.row_kind === 'diaper_check') setFixedCheck(item);
                                         else handleCompleteItem('nutrition', item);
                                       }}
-                                      role="button"
-                                      tabIndex={isActionable ? 0 : -1}
+                                      role={isActionable ? 'button' : undefined}
+                                      tabIndex={isActionable ? 0 : undefined}
                                       title={isPrn ? (isOutput ? 'Output logged ad-hoc' : 'Intake logged ad-hoc')
                                         : isFlush ? 'Post-feed flush — run or skip'
                                           : undefined}
                                     >
                                       <div className="admin-v2-schedule-item-header">
                                         <ScheduleItemHeading item={item} />
+                                        <CalendarItemDetails item={item} onReopen={() => reopenCoverage(item)}
+                                          onRecord={canCompleteNutrition ? () => openCompleteModal('nutrition', item) : undefined} />
                                         {item.managed_feed && !item.completed && !item.remind_at && item.effectiveAt?.getTime() !== item.scheduledAt?.getTime() && item.timing_reason && (
                                           <span className="schedule-timing-reason">Usually {slotLabel(item.scheduledAt)} · {item.timing_reason}</span>
                                         )}
@@ -1451,6 +1502,8 @@ export function DailySchedule({ patient: selectedPatient, category, onChange, re
                                     >
                                       <div className="admin-v2-schedule-item-header">
                                         <ScheduleItemHeading item={task} />
+                                        <CalendarItemDetails item={task} onReopen={() => reopenCoverage(task)}
+                                          onRecord={canPerformTask ? () => openCompleteModal('care-task', task) : undefined} />
                                         {isPrn && (
                                           <span className="admin-v2-badge admin-v2-badge-prn" title="As-needed care task">
                                             PRN

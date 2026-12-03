@@ -22,6 +22,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from db import get_db
+from crud.calendar_coverage import add_calendar_details
+from dependencies import optional_calendar_reader
 from dependencies import require_schedule_edit, require_read_access, get_current_user, require_permission, legacy_schedule_patient
 from models.users import User
 from models.care_tasks import (
@@ -271,6 +273,7 @@ async def get_care_task_day(
     patient_id: int = Depends(legacy_schedule_patient('care_tasks')),
     db: Session = Depends(get_db),
     _: bool = Depends(require_read_access),
+    calendar_user=Depends(optional_calendar_reader),
 ):
     """Legacy two-day task summary. New schedule views use /api/schedule/daily with category=care_tasks."""
     try:
@@ -278,6 +281,7 @@ async def get_care_task_day(
         items = [canonical_care_task_item(t)
                  for t in schedule.get('scheduled_care_tasks', [])]
 
+        add_calendar_details(db, patient_id, items, calendar_user)
         return {
             'patient_id': patient_id,
             'generated_at': schedule.get('generated_at'),
@@ -299,12 +303,14 @@ async def get_daily_care_task_schedule_endpoint(
     patient_id: int = Depends(legacy_schedule_patient('care_tasks')),
     db: Session = Depends(get_db),
     _: bool = Depends(require_read_access),
+    calendar_user=Depends(optional_calendar_reader),
 ):
     """Legacy task schedule with counts and items. Use /api/schedule/daily with category=care_tasks."""
     try:
         schedule = get_daily_care_task_schedule(db, patient_id=patient_id)
         schedule['items'] = [canonical_care_task_item(t)
                              for t in schedule.get('scheduled_care_tasks', [])]
+        add_calendar_details(db, patient_id, schedule['items'], calendar_user)
         return schedule
     except Exception as e:
         logger.error(f"Error getting daily care task schedule: {e}")

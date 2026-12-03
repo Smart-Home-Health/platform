@@ -32,6 +32,8 @@ import {
   BackArrowIcon,
   UsersIcon,
   CalendarIcon,
+  LinkIcon,
+  ClockIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   XIcon,
@@ -55,6 +57,7 @@ import ConnectionChip from '../../components/ConnectionChip';
 import PersonAvatar from '../../components/vc/PersonAvatar';
 import AppearanceControls from '../../components/vc/AppearanceControls';
 import useConnectionStatus from '../../hooks/useConnectionStatus';
+import CalendarSubscriptions from './calendar/CalendarSubscriptions';
 
 // Side navigation, grouped into labeled sections (mockup: Overview /
 // Clinical / Care / Records / Account). The flat list is derived below for
@@ -64,7 +67,8 @@ const sideNavGroups = [
     label: 'Overview',
     items: [
       { path: '/care', label: 'Dashboard', Icon: DashboardIcon },
-      { path: '/care/schedule', label: 'Schedule', Icon: CalendarIcon, requiredPermissions: ['medications.read', 'care_tasks.read'] },
+      { path: '/care/schedule', label: 'Schedule', Icon: ClockIcon, requiredPermissions: ['medications.read', 'care_tasks.read'] },
+      { path: '/care/calendar', label: 'Calendar', Icon: CalendarIcon, requiredPermissions: ['calendar.read'] },
     ],
   },
   {
@@ -242,6 +246,7 @@ const AdminV2Layout = ({ children }) => {
     return saved === 'true';
   });
   const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [subscriptionsOpen, setSubscriptionsOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const dropdownRef = useRef(null);
@@ -308,7 +313,7 @@ const AdminV2Layout = ({ children }) => {
     closeMobileMenu();
     
     // Update URL param if we're on a page that uses patient param
-    const patientPages = ['/care/diary', '/care/medications', '/care/care-tasks', '/care/equipment', '/care/nutrition', '/care/schedule', '/care/providers'];
+    const patientPages = ['/care/calendar', '/care/diary', '/care/medications', '/care/care-tasks', '/care/equipment', '/care/nutrition', '/care/schedule', '/care/providers'];
     const isPatientPage = patientPages.some(p => location.pathname.startsWith(p));
     if (isPatientPage && patient) {
       navigate(`${location.pathname}?patient=${patient.id}`);
@@ -335,6 +340,7 @@ const AdminV2Layout = ({ children }) => {
   };
   
   const topNavItems = getTopNavItems(currentSection, hasAnyPermission, hasReadAccess, user?.is_system_admin);
+  const canReadCalendar = hasReadAccess && hasAnyPermission(['calendar.read']);
 
   // Keep the active top-nav item centered in its (horizontally scrollable) track
   // when the route changes, instead of leaving the track scrolled to the start.
@@ -615,6 +621,12 @@ const AdminV2Layout = ({ children }) => {
         </nav>
         
         <div className="admin-v2-sidebar-footer">
+          {canReadCalendar && (
+            <button type="button" className="admin-v2-back-link" title="iCal subscriptions" aria-label="iCal subscriptions"
+              onClick={() => { closeMobileMenu(); setSubscriptionsOpen(true); }}>
+              <LinkIcon size={14} />{(!sidebarCollapsed || isMobile) && ' iCal subscriptions'}
+            </button>
+          )}
           {(!sidebarCollapsed || isMobile) && (
             <>
               <button onClick={() => setAppearanceOpen(true)} className="admin-v2-back-link">
@@ -640,6 +652,11 @@ const AdminV2Layout = ({ children }) => {
           )}
         </div>
       </aside>
+
+      {canReadCalendar && subscriptionsOpen && (
+        <CalendarSubscriptions currentUserId={user.id} patientId={selectedPatient?.id}
+          patients={patients} loadingPatients={loadingPatients} onClose={() => setSubscriptionsOpen(false)} />
+      )}
 
       {/* Appearance: theme / contrast, every user, any page. */}
       <EntityModal open={appearanceOpen} onOpenChange={setAppearanceOpen} title="Appearance">

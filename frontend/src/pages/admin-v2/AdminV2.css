@@ -1200,6 +1200,32 @@
 }
 
 /* Page Styles */
+.care-add-button {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  position: fixed;
+  z-index: 30;
+  right: max(1rem, env(safe-area-inset-right));
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  width: 52px;
+  height: 52px;
+  border: 1px solid var(--vc-line-strong);
+  border-radius: 50%;
+  background: var(--vc-data-live);
+  color: var(--vc-text-on-accent);
+  box-shadow: 0 3px 12px #0005;
+}
+.care-add-area:has(> .care-add-button) {
+  padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+}
+body:has(.vkb-launcher) .care-add-button {
+  bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 52px);
+}
+body:has(.vkb-launcher) .care-add-area:has(> .care-add-button) {
+  padding-bottom: calc(5rem + 52px + env(safe-area-inset-bottom, 0px));
+}
+
 .admin-v2-page {
   max-width: 1400px;
   width: 100%;

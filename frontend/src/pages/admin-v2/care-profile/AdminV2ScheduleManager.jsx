@@ -181,8 +181,8 @@ function Preview({ projection }) {
       {projection.feeds.length ? <ul className="sm-list">
         {projection.feeds.map((feed) => <li key={`${feed.schedule_id ?? feed.name}-${feed.scheduled_time}`}>
           <strong>{feed.name}</strong>
-          <span>Usual {previewTime(feed.scheduled_time, feed.scheduled_time)} · {feed.completed ? 'Started' : 'Planned'} {previewTime(feed.effective_time || feed.completed_at || feed.scheduled_time, feed.scheduled_time)}</span>
-          {feed.timing_reason && <span className="cfg-fine">{feed.timing_reason}</span>}
+          <span>Usual {previewTime(feed.scheduled_time, feed.scheduled_time)} · {feed.status === 'covered' ? 'Calendar covered' : feed.completed_at ? 'Started' : 'Planned'} {previewTime(feed.effective_time || feed.completed_at || feed.scheduled_time, feed.scheduled_time)}</span>
+          {feed.timing_reason && feed.status !== 'covered' && <span className="cfg-fine">{feed.timing_reason}</span>}
           {feed.overnight_target_at && <span className={feed.overnight_delayed ? 'sm-target' : 'cfg-fine'}>
             Preferred start by {previewTime(feed.overnight_target_at, feed.scheduled_time)}{feed.overnight_delayed && ' · Review timing'}
           </span>}

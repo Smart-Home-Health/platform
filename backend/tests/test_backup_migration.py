@@ -32,6 +32,8 @@ from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import ProgrammingError
 
 from crud.backup import export_patient_to_targz, restore_patient_from_targz
+from models.care_calendar import CalendarEntry
+from models.calendar_coverage import CalendarCoverage, CalendarCoverageCursor
 from models.custom_vital_definition import CustomVitalDefinition
 from models.patient_env_range import PatientEnvRange
 from models.patient_vent_pin import PatientVentPin, PatientVentPinState
@@ -256,6 +258,32 @@ def _prepare_matching_caregiver(db, graph):
 def _patient_rows(db, model, patient_id):
     return (db.query(model).execution_options(include_voided=True)
             .filter_by(patient_id=patient_id).all())
+
+
+@pytest.mark.parametrize('match_nurse', [True, False])
+def test_calendar_restore_preserves_history_and_remaps_active_assignments(db_session, migration_graph, match_nurse):
+    db, g = db_session, migration_graph
+    local = WHEN.replace(tzinfo=None)
+    series = _add(db, CalendarEntry, patient_id=g.source.id, kind='nursing', title='School nursing',
+                  starts_at=local, ends_at=local + timedelta(hours=1), timezone='America/New_York',
+                  repeat='daily', user_id=g.source_user.id, requires_assignee=True,
+                  categories=['nutrition', 'care_task:91'], auto_complete=['nutrition', 'care_task:91'])
+    _add(db, CalendarCoverage, patient_id=g.source.id, nutrition_schedule_id=g.schedule.id, entry_id=series.id,
+         user_id=g.source_user.id, scheduled_time=WHEN, recorded_at=WHEN, title=series.title)
+    archive = _export(db, g)
+    nurse = _prepare_matching_caregiver(db, g) if match_nurse else None
+    restore_started = datetime.now(timezone.utc)
+    restored_id = restore_patient_from_targz(db, archive, g.target.id)['new_patient_id']
+    entry, = _patient_rows(db, CalendarEntry, restored_id)
+    record, = _patient_rows(db, CalendarCoverage, restored_id)
+    assert entry.user_id == (nurse.id if nurse else None)
+    assert entry.requires_assignee and entry.categories == ['nutrition']
+    assert entry.auto_complete == (['nutrition'] if nurse else [])
+    assert record.entry_id == entry.id and entry.id != series.id
+    assert record.nutrition_schedule_id != g.schedule.id
+    assert db.get(NutritionSchedule, record.nutrition_schedule_id).patient_id == restored_id
+    assert record.scheduled_time == WHEN and record.title == series.title
+    assert db.get(CalendarCoverageCursor, restored_id).checked_at >= restore_started
 
 
 @pytest.mark.parametrize("explicit_nulls", [True, False], ids=["nulls", "values"])
@@ -715,17 +743,22 @@ def test_missing_required_table_is_not_treated_as_empty_legacy_history(db_sessio
     assert inspect(db.connection()).has_table("nutrition_items")
 
 
-@pytest.mark.parametrize('schema_version', [1, 2, 3])
-def test_strict_archives_from_before_manager_restore(db_session, migration_graph, schema_version):
+@pytest.mark.parametrize('schema_version,calendar_preview', [(1, False), (2, False), (3, False), (3, True), (4, False)])
+def test_previous_strict_archives_restore(db_session, migration_graph, schema_version, calendar_preview):
     g = migration_graph
     members = _members(_export(db_session, g))
     manifest = json.loads(members['manifest.json'])
     manifest['schema_version'] = schema_version
-    absent = ['schedule_reminders']
-    for name in ('patient', 'medication_schedules', 'nutrition_schedules', 'care_task_schedules'):
-        manifest['tables'][name].remove('reminder_window_minutes')
-        _change_json(members, name + '.json', lambda rows: [r.pop('reminder_window_minutes') for r in rows])
-    if schema_version < 3:
+    absent = [] if calendar_preview else ['care_calendar_entries', 'care_calendar_coverage']
+    if calendar_preview:
+        manifest['tables']['care_calendar_coverage'].remove('effective_time')
+        _change_json(members, 'care_calendar_coverage.json', lambda rows: [r.pop('effective_time') for r in rows])
+    if schema_version < 4:
+        absent.append('schedule_reminders')
+        for name in ('patient', 'medication_schedules', 'nutrition_schedules', 'care_task_schedules'):
+            manifest['tables'][name].remove('reminder_window_minutes')
+            _change_json(members, name + '.json', lambda rows: [r.pop('reminder_window_minutes') for r in rows])
+    if schema_version < 3 or calendar_preview:
         absent.extend(['schedule_manager_profiles', 'schedule_manager_feeds', 'schedule_manager_actions', 'schedule_manager_recipients', 'feed_start_overrides'])
     if schema_version == 1:
         absent.extend(['event_diaries', 'diary_events'])

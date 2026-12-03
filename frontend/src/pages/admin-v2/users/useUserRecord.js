@@ -93,7 +93,7 @@ export const deleteUser = (userId) => send(
 export default function useUserRecord(userId, {
   access = false, activity = 0, haLink = false,
 } = {}) {
-  const { user: currentUser } = useAuth();
+  const { user: currentUser, hasReadAccess } = useAuth();
   const [user, setUser] = useState(null);
   const [roles, setRoles] = useState([]);
   const [patients, setPatients] = useState([]);
@@ -147,6 +147,7 @@ export default function useUserRecord(userId, {
 
   return {
     currentUser,
+    hasReadAccess,
     user,
     roles,
     patients,

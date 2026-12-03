@@ -622,34 +622,40 @@ def get_overdue_care_tasks(db: Session, patient_id=None):
     that have no completion or skip log.
     """
     try:
+        from crud.patients import get_active_patient
+        from crud.reminder_timeline import timeline_rows
         from crud.scheduling import care_task_occurrence_log, get_scheduled_care_tasks_for_date
-        from utils.datetime_utils import utc_today
+        from utils.datetime_utils import resolve_tz_for_patient, utc_today
 
         now = utc_now()
-        today = utc_today()
-        yesterday = today - timedelta(days=1)
-
-        all_scheduled = (
-            get_scheduled_care_tasks_for_date(db, yesterday, patient_id)
-            + get_scheduled_care_tasks_for_date(db, today, patient_id)
-        )
+        if patient_id is None:
+            active_patient = get_active_patient(db)
+            patient_id = active_patient.id if active_patient else None
+        if patient_id not in (None, -1):
+            tz = resolve_tz_for_patient(db, patient_id)
+            today = now.astimezone(tz).date()
+            all_scheduled = timeline_rows(db, patient_id, 'care_tasks', [today - timedelta(days=1), today], tz, now)
+        else:
+            today = utc_today()
+            all_scheduled = (get_scheduled_care_tasks_for_date(db, today - timedelta(days=1), patient_id)
+                             + get_scheduled_care_tasks_for_date(db, today, patient_id))
+            for item in all_scheduled:
+                item['completed'] = item.get('completed') or care_task_occurrence_log(db, item) is not None
 
         overdue = []
         for item in all_scheduled:
             scheduled_time = item['scheduled_time']
-            if scheduled_time >= now:
+            due = item.get('effective_time', scheduled_time)
+            if due >= now or item.get('completed') or item.get('is_prn'):
                 continue
-
-            if care_task_occurrence_log(db, item):
-                continue
-
             overdue.append({
                 'id': item['care_task_id'],
                 'schedule_id': item['schedule_id'],
                 'name': item['care_task_name'],
-                'category': item.get('care_task_category_name'),
+                'category': item.get('category_name') or item.get('care_task_category_name'),
                 'scheduled_time': scheduled_time.isoformat(),
-                'minutes_overdue': int((now - scheduled_time).total_seconds() / 60),
+                'effective_time': due.isoformat(),
+                'minutes_overdue': int((now - due).total_seconds() / 60),
             })
 
         return overdue

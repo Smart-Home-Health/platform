@@ -44,6 +44,8 @@ from crud.nutrition import (
 )
 from crud.users import create_audit_log
 from event_publisher import publish_due_counts_changed
+from crud.calendar_coverage import add_calendar_details
+from dependencies import optional_calendar_reader
 from dependencies import (get_current_user, permitted_schedule_categories, require_permission, can_record_schedule,
                           require_schedule_record_permission, require_writable_schedule_profile, schedule_profile_level)
 from schemas.patient import AccessLevel
@@ -119,6 +121,7 @@ async def get_daily_schedule(
         description="Also load the prior local day's rows for the requested categories and mark them is_yesterday=true.",
     ),
     db: Session = Depends(get_db),
+    calendar_user=Depends(optional_calendar_reader),
     user: User = Depends(get_current_user),
 ):
     """
@@ -237,6 +240,7 @@ async def get_daily_schedule(
                 "minute": nutr.get("effective_time", nutr["scheduled_time"]).minute,
                 "notes": nutr.get("notes"),
                 "completed": nutr["completed"],
+                "status": nutr.get("status"),
                 "completed_at": nutr["completed_at"],
                 "completed_by": nutr["completed_by"],
                 "is_prn": nutr.get("is_prn", False),
@@ -253,6 +257,7 @@ async def get_daily_schedule(
             # endpoints so a field added in one place shows up in all of them.
             result["care_tasks"].append(canonical_care_task_item(task))
         
+        add_calendar_details(db, patient_id, result['medications'] + result['nutrition'] + result['care_tasks'], calendar_user)
         return result
         
     except Exception as e:

@@ -138,7 +138,7 @@ function DiaryDetail({ diary, diaries, patient, base, canWrite, zone, onSelect, 
     returnFocus.current = document.activeElement;
     setError(''); setEvent(entry);
   } : null;
-  return <section className="diary-detail">
+  return <section className="diary-detail care-add-area">
     <header className="diary-header"><div className="diary-study">
       {diaries.length > 1 ? <select className="em-input" aria-label="Select diary" value={diary.id}
         onChange={e => onSelect(Number(e.target.value))}>
@@ -158,7 +158,7 @@ function DiaryDetail({ diary, diaries, patient, base, canWrite, zone, onSelect, 
       refresh={refresh} onEditObservation={editObservation} />}
     {report ? <DiaryTimeline report={report} printReport={printReport} onClosePrint={close}
       showEntries={view === 'entries'} onEdit={editObservation} /> : !loadError && <p>Loading events…</p>}
-    {canWrite && <button type="button" className="diary-add" aria-label="Record an event" title="Record an event"
+    {canWrite && <button type="button" className="care-add-button" aria-label="Record an event" title="Record an event"
       aria-haspopup="dialog" onClick={e => openPanel('record', e.currentTarget)}><PlusIcon size={26} /></button>}
     {panel === 'actions' && <EntityModal open title="Diary actions" onOpenChange={open => { if (!open) close(); }}>
       <p className="em-hint">{stamp(diary.starts_at, zone)} – {diary.ends_at ? stamp(diary.ends_at, zone) : 'Ongoing'}</p>

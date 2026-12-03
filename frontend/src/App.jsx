@@ -55,6 +55,7 @@ import {
 import AdminV2Providers from './pages/admin-v2/AdminV2Providers';
 import AdminV2Businesses from './pages/admin-v2/AdminV2Businesses';
 import AdminV2Schedule from './pages/admin-v2/AdminV2Schedule';
+import PatientCalendar from './pages/admin-v2/calendar/PatientCalendar';
 import AdminV2ScheduleUndoLog from './pages/admin-v2/AdminV2ScheduleUndoLog';
 import AdminV2Vitals from './pages/admin-v2/AdminV2Vitals';
 import VitalsCapturePage from './pages/capture/VitalsCapturePage';
@@ -166,6 +167,7 @@ function AppContent() {
           <Route path="/care/providers" element={<ProtectedRoute><Layout><AdminV2Providers /></Layout></ProtectedRoute>} />
           <Route path="/care/businesses" element={<ProtectedRoute><Layout><AdminV2Businesses /></Layout></ProtectedRoute>} />
           <Route path="/care/schedule" element={<ProtectedRoute><Layout><AdminV2Schedule /></Layout></ProtectedRoute>} />
+          <Route path="/care/calendar" element={<ProtectedRoute><Layout><PatientCalendar /></Layout></ProtectedRoute>} />
           <Route path="/care/schedule/undo-log" element={<Navigate to="/care/vitals/undo-log" replace />} />
             
           {/* Care Vitals Routes */}

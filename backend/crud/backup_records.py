@@ -66,6 +66,8 @@ from models.custom_vital_definition import CustomVitalDefinition
 from models.patient_vital_range import PatientVitalRange
 from models.patient_env_range import PatientEnvRange
 from models.patient_vent_pin import PatientVentPin, PatientVentPinState
+from models.care_calendar import CalendarEntry
+from models.calendar_coverage import CalendarCoverage
 
 # Stable archive names (legacy names are preserved) and FK dependency order.
 MODELS = dict([
@@ -92,6 +94,7 @@ MODELS = dict([
     ('nutrition_schedules', NutritionSchedule), ('nutrition_schedule_components', NutritionScheduleComponent),
     ('nutrition_goals', NutritionGoal), ('nutrition_intakes', NutritionIntake),
     ('nutrition_outputs', NutritionOutput), ('nutrition_flush_followups', NutritionFlushFollowup),
+    ('care_calendar_entries', CalendarEntry), ('care_calendar_coverage', CalendarCoverage),
     ('schedule_manager_profiles', ScheduleManagerProfile), ('schedule_manager_feeds', ScheduleManagerFeed),
     ('schedule_manager_actions', ScheduleManagerAction), ('schedule_manager_recipients', ScheduleManagerRecipient), ('feed_start_overrides', FeedStartOverride),
     ('schedule_reminders', ScheduleReminder),
@@ -101,7 +104,7 @@ MODELS = dict([
 ])
 STREAMED = {'pulse_ox_data', 'vent_samples'}
 TABLE_NAMES = {model.__tablename__: name for name, model in MODELS.items()}
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 REMINDER_SCHEDULE_TABLES = {
     'medications': 'medication_schedules',
     'care_tasks': 'care_task_schedules',
@@ -118,6 +121,7 @@ OPTIONAL_LEGACY_TABLES = frozenset({'external_alarms'})
 CLEARED_REFERENCES = {'businesses', 'care_task_category', 'organizations'}
 EXCLUSIONS = {
     'accounts/users/roles/permissions/audit_log': 'Account credentials, roles and authentication audit are not transferred; match caregiver usernames and grant access separately.',
+    'care_calendar_subscriptions': 'Issue fresh calendar credentials for the restored patient.',
     'patient_access/organizations/organization_memberships': 'Access grants and organization ownership are not transferred.',
     'ha_seen_identities/ha_entity_mappings/readers': 'HA identities/mappings and reader registrations or pairing keys must be configured separately.',
     'integrations/patient_integrations/integration_devices/settings': 'Integration credentials, MQTT and account/system settings must be configured separately; ventilator history is attached to a new Imported Data integration.',
@@ -220,6 +224,7 @@ def gather_rows(db, patient_id, account_id):
                 or_(model.patient_id == patient_id, model.patient_id.is_(None))).all()
 
     dependencies('medications', [('medication_logs', 'medication_id'), ('medication_schedules', 'medication_id')])
+    dependencies('care_task_schedules', [('care_calendar_coverage', 'care_task_schedule_id')])
     dependencies('care_tasks', [('care_task_logs', 'care_task_id'), ('care_task_schedules', 'care_task_id')])
     dependencies('equipment', [('equipment_change_logs', 'equipment_id'), ('dme_shipment_items', 'equipment_id')])
     dependencies('nutrition_items', [(name, 'item_id') for name in (
@@ -320,7 +325,8 @@ def validate_rows(rows, *, strict, patient_id, account_id):
 # Direct patient tables excluded above; this guard catches future omissions at
 # export time instead of advertising an incomplete archive as a successful backup.
 EXCLUDED_PATIENT_TABLES = {'patient_access', 'readers', 'ha_entity_mappings',
-                           'patient_integrations', 'user_messages'}
+                           'patient_integrations', 'user_messages', 'care_calendar_coverage_cursors',
+                           'care_calendar_subscriptions'}
 EXCLUDED_CHILD_TABLES = {'vent_ingested_files', 'user_message_acknowledgements', 'integration_devices'}
 
 

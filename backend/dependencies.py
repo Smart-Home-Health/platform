@@ -388,3 +388,12 @@ def require_role(role: str):
         @app.get("/api/admin", dependencies=[Depends(require_role("system_admin"))])
     """
     return RoleChecker([role])
+
+
+async def optional_calendar_reader(request: Request, user=Depends(get_optional_user)):
+    """Legacy schedule boards remain available during restricted chart-only sessions."""
+    if getattr(request.state, 'read_restricted', False) or await get_auth_level(request) != 'full':
+        return None
+    if user is None or user.account_id != await get_optional_account_id(request):
+        return None
+    return user

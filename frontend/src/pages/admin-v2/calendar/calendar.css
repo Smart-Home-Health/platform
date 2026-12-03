@@ -1,0 +1,138 @@
+/*
+ * Smart Home Health
+ * Copyright (C) 2026 John Carty
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+.cal-page {
+  max-width: 1050px;
+  color: var(--vc-text-primary);
+  font-family: var(--vc-font-sans);
+}
+.cal-week-head, .cal-paging, .cal-jump, .cal-error {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+}
+.cal-week-head, .cal-error { justify-content: space-between; flex-wrap: wrap; }
+.cal-subscriptions .em-footer { flex-wrap: wrap; }
+.cal-subscriptions p { margin: 0; }
+.cal-subscriptions .em-error button { margin-inline-start: .6rem; }
+/* Leave room for the floating Show keyboard control while entering the server address. */
+body:has(.vkb-launcher) .em-panel:has(.cal-subscriptions) {
+  max-height: calc(100dvh - 6rem - env(safe-area-inset-bottom));
+}
+.cal-credential { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; }
+.cal-phone-setup { border-block: 1px solid var(--vc-line-hairline); }
+.cal-phone-setup details + details { border-top: 1px solid var(--vc-line-hairline); }
+.cal-phone-setup summary { padding: .75rem 0; font-weight: 600; cursor: pointer; }
+.cal-phone-setup ol { margin: 0; padding: 0 0 .75rem 1.4rem; }
+.cal-phone-setup li { margin: 0 0 .35rem; }
+.cal-phone-setup p { margin-bottom: .75rem; }
+.cal-phone-setup a { color: var(--vc-text-primary); text-decoration: underline; }
+.cal-heading { margin: .3rem 0 1.25rem; }
+.cal-heading h1, .cal-week h2, .cal-agenda h2, .cal-entry h3 { margin: 0; line-height: 1.2; }
+.cal-heading h1 { font-size: clamp(1.5rem, 3.4vw, 2rem); }
+.cal-heading p { margin: .3rem 0 0; font-size: .85rem; color: var(--vc-text-secondary); }
+.cal-week, .cal-agenda {
+  overflow: hidden;
+  border: 1px solid var(--vc-line-strong);
+  border-radius: 8px;
+  margin-bottom: 1rem;
+  background: var(--vc-bg-surface);
+}
+.cal-week-head { padding: .65rem .85rem; }
+.cal-week h2, .cal-agenda h2 { font-size: 1.05rem; }
+.cal-icon, .cal-today, .cal-weekdays button {
+  border: 1px solid var(--vc-line-strong);
+  border-radius: 5px;
+  background: var(--vc-bg-surface);
+  color: var(--vc-text-primary);
+  padding: .45rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+.cal-icon { display: inline-grid; place-items: center; min-width: 44px; }
+.cal-paging h2 { text-align: center; }
+.cal-today { padding: 0 .85rem; }
+.cal-jump .em-input { width: auto; min-height: 44px; }
+.cal-days, .cal-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.cal-day {
+  border: 0;
+  border-top: 1px solid var(--vc-line-hairline);
+  border-right: 1px solid var(--vc-line-hairline);
+  border-radius: 0;
+  background: var(--vc-bg-base);
+  color: var(--vc-text-secondary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .3rem;
+  padding: .7rem .12rem;
+  font-family: var(--vc-font-mono);
+  font-size: .78rem;
+  cursor: pointer;
+}
+.cal-day:last-child { border-right: 0; }
+.cal-day strong { color: var(--vc-text-primary); font-size: 1.35rem; }
+.cal-day[aria-current="date"] strong { text-decoration: underline; text-underline-offset: .2em; }
+.cal-day-count { font-size: .72rem; }
+.cal-day[aria-pressed="true"], .cal-weekdays button[aria-pressed="true"] {
+  color: var(--vc-text-primary);
+  background: color-mix(in srgb, var(--vc-data-live) 20%, var(--vc-bg-surface));
+  box-shadow: inset 0 -3px var(--vc-data-live);
+}
+.cal-agenda h2 { padding: .9rem 1rem; border-bottom: 1px solid var(--vc-line-hairline); }
+.cal-agenda ul { list-style: none; margin: 0; padding: 0; }
+.cal-entry {
+  display: grid;
+  grid-template-columns: minmax(7rem, 1fr) minmax(0, 6fr) auto;
+  gap: .85rem;
+  align-items: start;
+  padding: 1rem;
+  border-bottom: 1px solid var(--vc-line-hairline);
+}
+.cal-entry:last-child { border-bottom: 0; }
+.cal-entry-time { display: grid; gap: .25rem; font: 600 .85rem var(--vc-font-mono); }
+.cal-entry-time time + time { font-size: .8rem; font-weight: 400; color: var(--vc-text-secondary); }
+.cal-entry-info { border-left: 3px solid var(--vc-series-1); padding-left: .85rem; overflow-wrap: anywhere; }
+.cal-nursing .cal-entry-info { border-color: var(--vc-series-4); }
+.cal-responsibility .cal-entry-info { border-color: var(--vc-series-3); }
+.cal-entry-kind { font: 600 .68rem var(--vc-font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--vc-text-secondary); }
+.cal-entry h3 { margin-top: .25rem; font-size: 1.08rem; }
+.cal-entry p { margin: .25rem 0 0; color: var(--vc-text-secondary); font-size: .88rem; }
+.cal-entry b { color: var(--vc-text-primary); margin-right: .3rem; }
+.cal-empty { margin: 0; color: var(--vc-text-secondary); padding: 1.75rem 1rem; }
+.cal-fieldset { margin: 0; border: 1px solid var(--vc-line-hairline); border-radius: 6px; padding: .65rem .8rem; min-width: 0; }
+.cal-fieldset legend { padding: 0 .25rem; }
+.cal-fieldset .em-hint { margin: 0 0 .7rem; }
+.cal-weekdays { gap: .25rem; }
+.cal-weekdays button { padding: 0; font-size: .83rem; }
+.cal-form input[type="datetime-local"] { min-width: 0; }
+.cal-page button:focus-visible, .cal-weekdays button:focus-visible {
+  outline: 2px solid var(--vc-focus-ring);
+  outline-offset: -3px;
+}
+@media (max-width: 600px) {
+  .cal-week-head { padding: .5rem; }
+  .cal-jump, .cal-paging { flex: 1 1 100%; justify-content: space-between; }
+  .cal-entry { padding: .75rem .55rem; grid-template-columns: minmax(3.9rem, 1fr) minmax(0, 4fr) auto; gap: .4rem; }
+  .cal-entry-info { padding-left: .55rem; }
+  .cal-weekdays { gap: .1rem; }
+  .cal-form .em-footer { flex-wrap: wrap; }
+}
+@media (max-width: 420px) {
+  .cal-form .em-footer { gap: .35rem; }
+  .cal-form .em-footer button { padding-inline: .55rem; font-size: .74rem; letter-spacing: .04em; }
+}

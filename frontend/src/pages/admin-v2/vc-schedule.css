@@ -545,6 +545,19 @@
 .schedule-routines-summary a { margin-left: auto; color: var(--vc-data-live); }
 .schedule-routines-late { color: var(--vc-state-due); }
 .schedule-original-due { order: 1; }
+.schedule-calendar-details {
+  display: flex;
+  flex: 1 1 100%;
+  order: 1;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+}
+.schedule-calendar-details > span { flex: 1 1 100%; }
+@media print {
+  .schedule-calendar-details button { display: none; }
+}
 .schedule-timing-reason {
   flex-basis: 100%;
   font-size: .78rem;

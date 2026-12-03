@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.4
+
+- Track appointments, nursing shifts, and timed care assignments together under **Care → Calendar**. The floating **+** adds an entry on the selected day. Nutrition and care tasks can be marked **Calendar covered** during a delegated window, with the assignment visible on the daily schedule.
+- Set up a nurse’s read-only iCal subscription from their user profile or the navigation menu. Each subscription uses a separate revocable password. One-time events appear within the next 14 days. The setup dialog includes instructions for Apple Calendar on iPhone and Google Calendar on Android.
+- Agents can use MCP to create, update, and delete calendar entries, patient care providers, and businesses in the patient’s account. Deleting a directory record deactivates it and preserves its history. Directory and calendar writes appear in the audit log.
+
 ## 0.8.3
 
 - Choose **Remind me later** on a scheduled medication, nutrition entry or care task. The occurrence moves to the selected time on the daily timeline and Live Board. Home Assistant pauses its reminders until then. The next regular occurrence keeps its scheduled time.

@@ -23,6 +23,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from typing import Optional, List
 from db import get_db
+from crud.calendar_coverage import add_calendar_details
+from dependencies import optional_calendar_reader
 from dependencies import require_schedule_edit, require_read_access, get_current_user, legacy_schedule_patient
 from models.medications import (
     MedicationCreate,
@@ -509,10 +511,12 @@ async def toggle_medication_schedule_active_endpoint(schedule_id: int, db: Sessi
 async def get_daily_medication_schedule_endpoint(
     patient_id: int = Depends(legacy_schedule_patient('medications')),
     db: Session = Depends(get_db), _: bool = Depends(require_read_access),
+    calendar_user=Depends(optional_calendar_reader),
 ):
     """Legacy two-day medication summary. New schedule views use /api/schedule/daily with category=medications."""
     try:
         daily_schedule = get_daily_medication_schedule(db, patient_id=patient_id)
+        add_calendar_details(db, patient_id, daily_schedule['scheduled_medications'], calendar_user, item_type='medication')
         return daily_schedule
     except Exception as e:
         logger.error(f"Error getting daily medication schedule: {e}")

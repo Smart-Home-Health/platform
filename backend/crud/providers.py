@@ -14,11 +14,11 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import desc, and_
+from sqlalchemy import and_, or_
 from typing import List, Optional
 from datetime import datetime, timezone
 from schemas.provider import Provider
-from schemas.business import Business
+from schemas.patient import Patient
 
 def get_provider(db: Session, provider_id: int) -> Optional[Provider]:
     """Get a provider by ID with business information."""
@@ -51,75 +51,72 @@ def get_primary_provider(db: Session, patient_id: int, provider_type: str) -> Op
         )
     ).first()
 
+def scoped_providers(db: Session, patient: Patient):
+    """Legacy providers without an account are owned through their patient."""
+    return db.query(Provider).filter(
+        Provider.patient_id == patient.id,
+        or_(Provider.account_id == patient.account_id, Provider.account_id.is_(None)),
+    )
+
+
+def stage_provider(db: Session, patient: Patient, fields: dict, provider: Optional[Provider] = None) -> Provider:
+    """Apply a provider change under the caller's patient lock; leave commit to the caller."""
+    now = datetime.now(timezone.utc)
+    if provider is None:
+        provider = Provider(patient_id=patient.id, account_id=patient.account_id, created_at=now)
+    for key, value in fields.items():
+        setattr(provider, key, value)
+    provider.updated_at = now
+
+    # Changing a primary provider's type or reactivating it can displace the
+    # current primary just as explicitly selecting it on the form can.
+    if provider.is_primary and (provider.active or fields.get('is_primary')) and (
+        fields.keys() & {'provider_type', 'is_primary', 'active'}
+    ):
+        peers = scoped_providers(db, patient).filter(
+            Provider.provider_type == provider.provider_type, Provider.is_primary.is_(True)
+        )
+        if provider.id is not None:
+            peers = peers.filter(Provider.id != provider.id)
+        peers.update({'is_primary': False, 'updated_at': now}, synchronize_session='fetch')
+    db.add(provider)
+    db.flush()
+    return provider
+
+
 def create_provider(db: Session, provider_data: dict) -> Provider:
     """Create a new provider."""
-    provider_data['created_at'] = datetime.now(timezone.utc)
-    provider_data['updated_at'] = datetime.now(timezone.utc)
-    
-    # If this is being set as primary, unset other primary providers of same type for same patient
-    if provider_data.get('is_primary', False):
-        db.query(Provider).filter(
-            and_(
-                Provider.patient_id == provider_data['patient_id'],
-                Provider.provider_type == provider_data['provider_type'],
-                Provider.is_primary == True
-            )
-        ).update({'is_primary': False, 'updated_at': datetime.now(timezone.utc)})
-    
-    provider = Provider(**provider_data)
-    db.add(provider)
+    fields = provider_data.copy()
+    patient = db.query(Patient).filter_by(id=fields.pop('patient_id')).with_for_update().one()
+    provider = stage_provider(db, patient, fields)
     db.commit()
     db.refresh(provider)
     return provider
 
+
 def update_provider(db: Session, provider_id: int, provider_data: dict) -> Optional[Provider]:
-    """Update an existing provider."""
-    provider = get_provider(db, provider_id)
-    if not provider:
+    """Serialize REST changes with other writers of this patient's provider list."""
+    patient = (db.query(Patient).join(Provider, Provider.patient_id == Patient.id)
+               .filter(Provider.id == provider_id).with_for_update(of=Patient).one_or_none())
+    if patient is None:
         return None
-    
-    provider_data['updated_at'] = datetime.now(timezone.utc)
-    
-    # If this is being set as primary, unset other primary providers of same type for same patient
-    if provider_data.get('is_primary', False) and not provider.is_primary:
-        db.query(Provider).filter(
-            and_(
-                Provider.patient_id == provider.patient_id,
-                Provider.provider_type == provider_data.get('provider_type', provider.provider_type),
-                Provider.is_primary == True,
-                Provider.id != provider_id
-            )
-        ).update({'is_primary': False, 'updated_at': datetime.now(timezone.utc)})
-    
-    for key, value in provider_data.items():
-        if hasattr(provider, key):
-            setattr(provider, key, value)
-    
+    provider = get_provider(db, provider_id)
+    if provider is None:
+        return None
+    stage_provider(db, patient, provider_data, provider)
     db.commit()
     db.refresh(provider)
     return provider
+
 
 def delete_provider(db: Session, provider_id: int) -> bool:
     """Soft delete a provider by setting active to False."""
-    provider = get_provider(db, provider_id)
-    if not provider:
-        return False
-    
-    provider.active = False
-    provider.updated_at = datetime.now(timezone.utc)
-    db.commit()
-    return True
+    return update_provider(db, provider_id, {'active': False}) is not None
+
 
 def activate_provider(db: Session, provider_id: int) -> bool:
-    """Reactivate a provider."""
-    provider = get_provider(db, provider_id)
-    if not provider:
-        return False
-    
-    provider.active = True
-    provider.updated_at = datetime.now(timezone.utc)
-    db.commit()
-    return True
+    return update_provider(db, provider_id, {'active': True}) is not None
+
 
 def search_providers(db: Session, patient_id: int, search_term: str, active_only: bool = True) -> List[Provider]:
     """Search providers for a patient by name, specialty, or type."""
@@ -148,22 +145,4 @@ def get_provider_types(db: Session, patient_id: int = None) -> List[str]:
 
 def set_primary_provider(db: Session, provider_id: int) -> bool:
     """Set a provider as primary for their type and patient."""
-    provider = get_provider(db, provider_id)
-    if not provider:
-        return False
-    
-    # Unset other primary providers of same type for same patient
-    db.query(Provider).filter(
-        and_(
-            Provider.patient_id == provider.patient_id,
-            Provider.provider_type == provider.provider_type,
-            Provider.is_primary == True,
-            Provider.id != provider_id
-        )
-    ).update({'is_primary': False, 'updated_at': datetime.now(timezone.utc)})
-    
-    # Set this provider as primary
-    provider.is_primary = True
-    provider.updated_at = datetime.now(timezone.utc)
-    db.commit()
-    return True
+    return update_provider(db, provider_id, {'is_primary': True}) is not None

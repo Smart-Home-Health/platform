@@ -378,6 +378,7 @@ def preview(db, patient_id, settings, *, user_id=None, can_record=True, replace_
                                        feed_settings=settings, as_of=now)
         feeds = [dict(name=r['name'], schedule_id=r['schedule_id'], scheduled_time=r['scheduled_time'],
                       effective_time=r['effective_time'], completed=r['completed'], completed_at=r.get('completed_at'),
+                      status=r.get('status'),
                       timing_reason=r.get('timing_reason'), overnight_target_at=r.get('overnight_target_at'),
                       start_override_at=r.get('start_override_at'),
                       overnight_delayed=bool(r.get('overnight_delayed'))) for r in rows if r.get('managed_feed')]

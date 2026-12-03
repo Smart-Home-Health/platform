@@ -22,8 +22,10 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import AdminV2Layout from '../AdminV2Layout';
+import { useAdminPatient } from '../../../contexts/AdminPatientContext';
+import CalendarSubscriptions from '../calendar/CalendarSubscriptions';
 import {
-  ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, HistoryIcon, LockIcon, ProfileIcon,
+  ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, HistoryIcon, LinkIcon, LockIcon, ProfileIcon,
   ShieldIcon,
 } from '../../../components/Icons';
 import ConfirmSheet from '../../../components/vc/ConfirmSheet';
@@ -65,14 +67,20 @@ const SectionRow = ({ section }) => (
 
 export default function AdminV2UserDetail() {
   const { userId } = useParams();
+  return <UserOverview key={userId} userId={userId} />;
+}
+
+function UserOverview({ userId }) {
   const navigate = useNavigate();
+  const { selectedPatient, patients: careProfiles, loadingPatients } = useAdminPatient();
   const {
-    currentUser, user, patients, patientIds, activity, loading, error, setError, reload,
+    currentUser, hasReadAccess, user, patients, patientIds, activity, loading, error, setError, reload,
   } = useUserRecord(userId, { activity: 2 });
 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [showDelete, setShowDelete] = useState(false);
+  const [showSubscriptions, setShowSubscriptions] = useState(false);
 
   const flash = (msg) => { setNotice(msg); setTimeout(() => setNotice(''), 3000); };
 
@@ -119,9 +127,21 @@ export default function AdminV2UserDetail() {
     );
   }
 
+  if (!user) {
+    return <AdminV2Layout>
+      <div className="admin-v2-page"><div className="cfg">
+        <Link to="/care/configuration/users" className="cfg-back"><ChevronLeftIcon size={14} /> Users</Link>
+        <p className="em-error" role="alert">{error || 'Could not load this user.'}</p>
+        <div><button type="button" className="em-cancel" onClick={reload}>Retry</button></div>
+      </div></div>
+    </AdminV2Layout>;
+  }
+
   const base = `/care/configuration/users/${userId}`;
   const profileNames = profileNamesFor(patients, patientIds);
   const isSelf = currentUser?.id === user?.id;
+  const canOpenSubscriptions = hasReadAccess && user.is_active && can('calendar.read') &&
+    (isSelf || can('calendar.manage'));
 
   const sections = [
     {
@@ -217,6 +237,16 @@ export default function AdminV2UserDetail() {
               ))}
             </div>
             <div className="cp-rows ud-border-top">
+              {canOpenSubscriptions && (
+                <button type="button" className="cp-row cp-row-button cp-row-compact" onClick={() => setShowSubscriptions(true)}>
+                  <span className="cp-tile" aria-hidden><LinkIcon size={18} /></span>
+                  <span className="cp-row-body">
+                    <span className="cp-row-title cp-row-title-plain">iCal subscriptions</span>
+                    <span className="cp-row-blurb">Calendar password and phone setup</span>
+                  </span>
+                  <span className="cp-chevron" aria-hidden><ChevronRightIcon size={18} /></span>
+                </button>
+              )}
               {sections.map((section) => <SectionRow key={section.id} section={section} />)}
             </div>
           </section>
@@ -265,6 +295,12 @@ export default function AdminV2UserDetail() {
             </section>
           )}
         </div>
+
+        {showSubscriptions && canOpenSubscriptions && (
+          <CalendarSubscriptions patients={careProfiles} patientId={selectedPatient?.id}
+            loadingPatients={loadingPatients} currentUserId={currentUser.id}
+            subscriberId={user.id} onClose={() => setShowSubscriptions(false)} />
+        )}
 
         <ConfirmSheet
           open={showDelete}

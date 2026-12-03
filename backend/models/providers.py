@@ -19,8 +19,7 @@ from pydantic import BaseModel, Field
 
 
 # Pydantic models for providers moved from routes/providers.py
-class ProviderBase(BaseModel):
-    patient_id: int
+class ProviderFields(BaseModel):
     business_id: Optional[int] = None
     first_name: str = Field(..., min_length=1, max_length=100)
     last_name: str = Field(..., min_length=1, max_length=100)
@@ -36,6 +35,10 @@ class ProviderBase(BaseModel):
     notes: Optional[str] = None
     is_primary: bool = False
     active: bool = True
+
+
+class ProviderBase(ProviderFields):
+    patient_id: int
 
 
 class ProviderCreate(ProviderBase):
@@ -63,7 +66,7 @@ class ProviderUpdate(BaseModel):
 class BusinessInfo(BaseModel):
     id: int
     name: str
-    business_type: str
+    business_type: Optional[str] = None
     phone: Optional[str] = None
     address_line1: Optional[str] = None
     city: Optional[str] = None
