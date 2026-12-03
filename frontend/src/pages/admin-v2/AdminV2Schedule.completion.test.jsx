@@ -54,6 +54,68 @@ beforeEach(() => {
 });
 
 describe('AdminV2Schedule completion refresh', () => {
+  it('refreshes covered rows in place while a caregiver is entering notes', async () => {
+    vi.useFakeTimers();
+    try {
+      const pendingFeed = feed();
+      const covered = { ...pendingFeed, completed: true, status: 'covered',
+        calendar_coverage: { id: 6, can_reopen: true } };
+      let finishPoll;
+      vi.stubGlobal('fetch', vi.fn()
+        .mockResolvedValueOnce(response(daily([pendingFeed])))
+        .mockImplementationOnce(() => new Promise(resolve => { finishPoll = resolve; })));
+      await act(async () => { render(<AdminV2Schedule />); });
+      const initialScrolls = Element.prototype.scrollIntoView.mock.calls.length;
+      const row = rowFor('Lunch');
+      fireEvent.click(row);
+      const notes = screen.getByLabelText(/Notes/);
+      fireEvent.change(notes, { target: { value: 'Nurse called at noon' } });
+      await act(async () => { vi.advanceTimersByTime(60000); });
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText('Loading schedule...')).toBeNull();
+      expect(row).toBeInTheDocument();
+      await act(async () => { finishPoll(response(daily([covered]))); });
+      expect(screen.getByText('Calendar covered')).toBeInTheDocument();
+      expect(screen.getByLabelText(/Notes/)).toBe(notes);
+      expect(notes).toHaveValue('Nurse called at noon');
+      expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(initialScrolls);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('discards delayed responses when switching patient or day and polls only today', async () => {
+    vi.useFakeTimers();
+    const original = patientCtx.selectedPatient;
+    try {
+      const requests = [];
+      vi.stubGlobal('fetch', vi.fn((url, { signal }) => new Promise(resolve => {
+        requests.push({ url, signal, finish: name => resolve(response(daily([feed({ name })]))) });
+      })));
+      let view;
+      await act(async () => { view = render(<AdminV2Schedule />); });
+      await act(async () => { requests[0].finish('First patient'); });
+      await act(async () => { vi.advanceTimersByTime(60000); });
+      patientCtx.selectedPatient = { id: 6, first_name: 'Robin' };
+      await act(async () => { view.rerender(<AdminV2Schedule />); });
+      expect(requests[1].signal.aborted).toBe(true);
+      expect(requests[2].url).toContain('patient_id=6');
+      await act(async () => { fireEvent.click(screen.getByTitle('Previous Day')); });
+      expect(requests[2].signal.aborted).toBe(true);
+      await act(async () => {
+        requests[3].finish('Yesterday');
+        requests[2].finish('Late today result');
+        requests[1].finish('Late previous patient result');
+      });
+      expect(rowFor('Yesterday')).toBeInTheDocument();
+      expect(screen.queryByText('Late today result')).toBeNull();
+      expect(screen.queryByText('Late previous patient result')).toBeNull();
+      await act(async () => { vi.advanceTimersByTime(60000); });
+      expect(requests).toHaveLength(4);
+    } finally {
+      patientCtx.selectedPatient = original;
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     ['UTC', '2026-11-23T15:30:00Z', '2026-11-23T18:24:00Z'],
     ['negative offset', '2026-11-23T10:30:00-05:00', '2026-11-23T13:24:00-05:00'],

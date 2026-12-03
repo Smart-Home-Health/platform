@@ -26,6 +26,7 @@ import config from '../../config';
 import { checkAdministrationWindow, formatDurationMinutes } from '../../utils/timezone';
 import ScheduleBoard from '../../components/schedule/ScheduleBoard';
 import { groupBySlot } from '../../components/schedule/scheduleRollup';
+import { calendarAssignment } from '../../components/schedule/scheduleStatus';
 import ConfirmSheet from '../../components/vc/ConfirmSheet';
 import '../../components/vc/entity-card.css';
 import './AdminV2.css';
@@ -137,6 +138,7 @@ const PatientCareTasksSchedule = ({ patientContext }) => {
 
   // Status -> ScheduleBoard tone/label
   const STATUS_TONE = {
+    covered: 'completed',
     pending: 'pending',
     due_warning: 'warning',
     due_on_time: 'ontime',
@@ -160,6 +162,7 @@ const PatientCareTasksSchedule = ({ patientContext }) => {
   const getStatusTone = (item) => STATUS_TONE[item.status] || 'pending';
 
   const getStatusText = (item) => {
+    if (item.status === 'covered') return 'Calendar covered';
     if (item.completed) {
       return item.status === 'skipped' ? 'Skipped' : 'Completed';
     }
@@ -171,6 +174,7 @@ const PatientCareTasksSchedule = ({ patientContext }) => {
       // PRN / ad-hoc completions have no scheduled slot; they're toggled by
       // their own PRN filter (default on) rather than the status filters.
       if (task.is_prn) return statusFilters.prn !== false;
+      if (task.status === 'covered') return statusFilters.completed;
       return statusFilters[task.status] !== false;
     });
   };
@@ -194,7 +198,7 @@ const PatientCareTasksSchedule = ({ patientContext }) => {
     return {
       id: `${item.schedule_id}-${item.scheduled_time}`,
       title: item.name,
-      meta: item.description || undefined,
+      meta: [item.description, calendarAssignment(item)].filter(Boolean).join(' · '),
       categoryColor: item.category_color,
       categoryLabel: item.category_name,
       prn: item.is_prn,
@@ -311,7 +315,7 @@ const PatientCareTasksSchedule = ({ patientContext }) => {
     upcoming: scheduledTasks.filter(t => ['pending', 'upcoming'].includes(t.status)).length,
     missed: scheduledTasks.filter(t => t.status === 'missed').length,
     // Scheduled completions/skips only — PRN is counted separately below.
-    completed: scheduledTasks.filter(t => t.status === 'completed' && !t.is_prn).length,
+    completed: scheduledTasks.filter(t => ['completed', 'covered'].includes(t.status) && !t.is_prn).length,
     skipped: scheduledTasks.filter(t => t.status === 'skipped' && !t.is_prn).length,
     prn: scheduledTasks.filter(t => t.is_prn).length
   };

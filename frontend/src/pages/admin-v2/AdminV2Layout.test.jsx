@@ -26,11 +26,12 @@ import { MemoryRouter } from 'react-router-dom';
 
 let mockUser;
 let mockReadAccess;
+let mockPatients;
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ user: mockUser, hasReadAccess: mockReadAccess }) }));
 
 vi.mock('../../contexts/AdminPatientContext', () => ({
   useAdminPatient: () => ({
-    patients: [], selectedPatient: null,
+    patients: mockPatients, selectedPatient: mockPatients[0] ?? null,
     selectPatient: vi.fn(), loadingPatients: false,
   }),
 }));
@@ -66,6 +67,7 @@ describe('AdminV2Layout', () => {
     document.body.className = '';
     mockUser = { is_system_admin: true, permissions: [] };
     mockReadAccess = true;
+    mockPatients = [];
   });
 
   it.each([
@@ -131,4 +133,32 @@ describe('AdminV2Layout', () => {
     expect(themeCtx.setTheme).toHaveBeenCalledWith('light');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
   });
+
+  it('gives a nurse without directory permissions access to their own calendar subscription', async () => {
+    mockUser = { id: 6, permissions: ['calendar.read'] };
+    mockPatients = [{ id: 17, first_name: 'Demo', last_name: 'Patient', is_active: true }];
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({ can_manage: false, users: [{ id: 6, name: 'Nurse', subscribed: false }] }),
+    });
+    try {
+      renderAt('/care');
+      fireEvent.click(screen.getByRole('button', { name: 'iCal subscriptions' }));
+      const dialog = screen.getByRole('dialog', { name: 'iCal subscriptions' });
+      expect(await within(dialog).findByRole('button', { name: 'Create calendar password' })).toBeVisible();
+      expect(request).toHaveBeenCalledWith(expect.stringContaining('/patients/17/calendar/subscriptions'), expect.anything());
+      expect(within(dialog).queryByLabelText('Subscriber')).toBeNull();
+    } finally {
+      request.mockRestore();
+    }
+  });
+
+  it.each([[true, []], [false, ['calendar.read']]])(
+    'hides subscription settings with read access %s and permissions %j', (access, permissions) => {
+      mockUser = { id: 6, permissions };
+      mockReadAccess = access;
+      renderAt('/care');
+      expect(screen.queryByRole('button', { name: 'iCal subscriptions' })).toBeNull();
+    }
+  );
 });

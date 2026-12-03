@@ -33,10 +33,11 @@ import {
   BUCKETS, BUCKET_LABELS, bucketFor, groupByDaySlot, recurrenceLabel, rollupSchedule, slotLabel,
 } from './scheduleRollup';
 import { DOSE_LABELS } from './scheduleLabels';
-import { overdueLabel, graceTitle } from './scheduleStatus';
+import { calendarAssignment, overdueLabel, graceTitle } from './scheduleStatus';
 import './schedule-panel.css';
 
 const STATUS_TEXT = {
+  covered: 'Calendar covered',
   completed: 'Given',
   skipped: 'Skipped',
   missed: 'Missed',
@@ -57,7 +58,7 @@ function StatusBadge({ item }) {
   const bucket = bucketFor(item.status);
   return (
     <span className={`ld-dose-badge ${bucket}`} title={graceTitle(item)}>
-      {bucket !== 'given' && bucket !== 'skipped' && <span className="ld-dose-dot" aria-hidden="true" />}
+      {bucket !== 'given' && bucket !== 'skipped' && bucket !== 'covered' && <span className="ld-dose-dot" aria-hidden="true" />}
       {statusText(item)}
     </span>
   );
@@ -205,6 +206,7 @@ export default function DoseScheduleView({
                           </span>
                           <ItemMeta item={item} />
                           <span className="ld-dose-schedule">{recurrenceLabel(item.description)}</span>
+                          {calendarAssignment(item._raw) && <span className="ld-dose-schedule">{calendarAssignment(item._raw)}</span>}
                         </button>
                         {!item.is_completed && (
                           <div className="ld-dose-card-actions">
@@ -250,7 +252,7 @@ export default function DoseScheduleView({
     <div className={`ld-dose-panel wide${detailWide ? ' detail-wide' : ''}`}>
       <div className="ld-dose-main">
         <div className="ld-dose-tiles">
-          {BUCKETS.map((bucket) => (
+          {BUCKETS.filter(bucket => bucket !== 'covered' || counts.covered > 0).map((bucket) => (
             <div
               key={bucket}
               className={`ld-dose-tile ${bucket}${bucket === 'missed' && counts.missed > 0 ? ' alert' : ''}`}
@@ -313,7 +315,7 @@ export default function DoseScheduleView({
                             </button>
                           </th>
                           <td><ItemMeta item={item} /></td>
-                          <td>{scheduleLine(item)}</td>
+                          <td>{[scheduleLine(item), calendarAssignment(item._raw)].filter(Boolean).join(' · ')}</td>
                           <td><StatusBadge item={item} /></td>
                           <td className="ld-dose-actions-col">
                             {!item.is_completed && onRecord && (

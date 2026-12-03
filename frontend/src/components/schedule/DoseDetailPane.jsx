@@ -31,6 +31,7 @@ import { ChevronRightIcon } from '../Icons';
 import { formatOverdue, overdueLabel } from './scheduleStatus';
 
 const STATUS_TEXT = {
+  covered: 'Calendar covered',
   completed: 'Given',
   skipped: 'Skipped',
   missed: 'Missed',
@@ -176,10 +177,12 @@ export default function DoseDetailPane({
         <div>
           <dt>Status</dt>
           <dd className={`ld-dose-detail-status ${bucket}`}>
-            {bucket !== 'given' && bucket !== 'skipped' && <span className="ld-dose-dot" aria-hidden="true" />}
+            {bucket !== 'given' && bucket !== 'skipped' && bucket !== 'covered' && <span className="ld-dose-dot" aria-hidden="true" />}
             {overdueLabel(item) || STATUS_TEXT[item.status] || item.status}
           </dd>
         </div>
+        {item._raw?.responsible_user_name && <div><dt>Assigned to</dt><dd>{item._raw.responsible_user_name}</dd></div>}
+        {item._raw?.calendar_coverage?.title && <div><dt>Calendar entry</dt><dd>{item._raw.calendar_coverage.title}</dd></div>}
         {item._raw?.completed_at && (
           <div>
             <dt>Recorded</dt>

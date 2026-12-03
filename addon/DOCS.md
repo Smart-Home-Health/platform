@@ -40,10 +40,12 @@ Open it from the sidebar once started (the "Health Hub" panel).
 | `min_bpm` / `max_bpm` | `55` / `155` | Heart-rate alarm thresholds. |
 | `log_level` | `info` | Add-on log verbosity. |
 
-### Medication plan tools for Keywright
+<a id="medication-plan-tools-for-keywright"></a>
 
-The optional MCP endpoint gives a broker access to one patient's Medications
-records and their schedules. Its five tools are `get_medication_plan`,
+### Calendar and medication plan tools for Keywright
+
+The optional MCP endpoint lets a broker manage one patient’s care calendar and
+medication plan. The medication tools are `get_medication_plan`,
 `add_medication`, `retire_medication`, `set_medication_schedule`, and
 `replace_medications`. Caregivers continue to record doses, care tasks and
 food in Health Hub.
@@ -60,12 +62,30 @@ food in Health Hub.
    Use the broker-reachable HTTPS URL ending in `/mcp`. For the add-on,
    point your TLS reverse proxy at the direct port (8000) and preserve the Host
    header. Store `Authorization: Bearer <mcp_token>` in the resource headers.
-3. Discover the tools, then identify the patient and the medication IDs.
+3. Discover the tools and read the calendar or medication plan before making changes.
 
    ```sh
-   kw tool health-hub --list -r "Inspect medication plan tools"
+   kw tool health-hub --list -r "Inspect patient administration tools"
+   kw tool health-hub get_calendar -r "Read this week's care calendar"
    kw tool health-hub get_medication_plan -r "Read the medication plan before editing"
    ```
+
+`get_calendar` opens the current week. Supply `start` and `end` as local dates to
+read another period of up to 93 days, including dates months ahead. The end date
+is exclusive. The response includes the patient ID, calendar revision, eligible
+caregiver IDs, care category keys, and occurrences with their underlying entry IDs.
+
+- Use `create_calendar_entry` with the returned `patient_id` and `revision` plus an `entry`.
+  For example, an appointment entry can be
+  `{"kind":"appointment","title":"Clinic visit","starts_at":"2027-06-10T09:00","ends_at":"2027-06-10T10:00"}`.
+  Times are local to the household or the entry’s supplied IANA timezone. Use `kind: "nursing"`
+  for a shift, or `kind: "responsibility"` for a care assignment.
+- To edit, pass the `patient_id`, current calendar `revision`, `entry_id`, and only the fields to change
+  in `changes` to `update_calendar_entry`. To delete, send the same identifiers to
+  `delete_calendar_entry`. Both operations affect the whole entry, including every occurrence of a recurring series.
+
+After a calendar change or a lost response, read the calendar again. The revision
+covers the patient’s entire calendar, including entries outside the requested period.
 
 For a supplement swap, identify both outgoing IDs and supply the new products'
 label details, on-hand quantities, start dates and schedules. Send the pairs in

@@ -125,7 +125,7 @@ const CareTaskModal = ({ onClose }) => {
         description: item.description,
         category: item.category_name ? { name: item.category_name, color: item.category_color || 'var(--vc-state-idle)' } : null,
         status,
-        is_completed: status === 'completed' || status === 'skipped',
+        is_completed: item.completed || status === 'skipped',
         is_yesterday: !!item.is_yesterday,
         showSkip: true,
         _raw: item,

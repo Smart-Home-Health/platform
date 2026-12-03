@@ -40,6 +40,10 @@ describe('formatOverdue', () => {
 });
 
 describe('overdueLabel / graceTitle', () => {
+  it('preserves calendar coverage as a distinct terminal status', () => {
+    expect(computeScheduleStatus({ status: 'covered', completed: true, is_yesterday: true })).toBe('covered');
+  });
+
   const item = {
     in_grace: true,
     overdue_minutes: 3 * 1440 + 60,

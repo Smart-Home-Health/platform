@@ -22,7 +22,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from db import get_db
-from dependencies import require_read_access, get_current_user, require_permission
+from crud.calendar_coverage import add_calendar_details
+from dependencies import optional_calendar_reader, require_read_access, get_current_user, require_permission
 from models.users import User
 from models.care_tasks import (
     CareTaskCreate,
@@ -263,6 +264,7 @@ async def get_care_task_day(
     patient_id: int = None,
     db: Session = Depends(get_db),
     _: bool = Depends(require_read_access),
+    calendar_user=Depends(optional_calendar_reader),
 ):
     """Today's and yesterday's care tasks, in the canonical item shape.
 
@@ -281,6 +283,7 @@ async def get_care_task_day(
         items = [canonical_care_task_item(t)
                  for t in schedule.get('scheduled_care_tasks', [])]
 
+        add_calendar_details(db, patient_id, items, calendar_user)
         return {
             'patient_id': patient_id,
             'generated_at': schedule.get('generated_at'),
@@ -302,6 +305,7 @@ async def get_daily_care_task_schedule_endpoint(
     patient_id: int = None,
     db: Session = Depends(get_db),
     _: bool = Depends(require_read_access),
+    calendar_user=Depends(optional_calendar_reader),
 ):
     """Deprecated: use /api/care-tasks/day.
 
@@ -317,6 +321,7 @@ async def get_daily_care_task_schedule_endpoint(
         schedule = get_daily_care_task_schedule(db, patient_id=patient_id)
         schedule['items'] = [canonical_care_task_item(t)
                              for t in schedule.get('scheduled_care_tasks', [])]
+        add_calendar_details(db, patient_id, schedule['items'], calendar_user)
         return schedule
     except Exception as e:
         logger.error(f"Error getting daily care task schedule: {e}")

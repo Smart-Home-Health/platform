@@ -58,7 +58,7 @@ describe('rollupSchedule', () => {
       dose('d', 'due_on_time', 12),
       dose('e', 'skipped', 16),
     ]);
-    expect(counts).toEqual({ given: 2, due: 1, missed: 1, skipped: 1 });
+    expect(counts).toEqual({ given: 2, due: 1, missed: 1, skipped: 1, covered: 0 });
     expect(total).toBe(5);
   });
 
@@ -117,7 +117,7 @@ describe('rollupSchedule', () => {
 
   it('handles an empty day', () => {
     const { counts, total, needsAttention, lead } = rollupSchedule([]);
-    expect(counts).toEqual({ given: 0, due: 0, missed: 0, skipped: 0 });
+    expect(counts).toEqual({ given: 0, due: 0, missed: 0, skipped: 0, covered: 0 });
     expect(total).toBe(0);
     expect(needsAttention).toEqual([]);
     expect(lead).toBeNull();

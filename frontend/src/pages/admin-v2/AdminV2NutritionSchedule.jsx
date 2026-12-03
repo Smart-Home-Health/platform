@@ -23,7 +23,7 @@ import config from '../../config';
 import { useAuth } from '../../contexts/AuthContext';
 import { useAdminPatient } from '../../contexts/AdminPatientContext';
 import { NutritionIcon, LiquidIcon, ToiletIcon } from '../../components/Icons';
-import { computeScheduleStatus } from '../../components/schedule/scheduleStatus';
+import { calendarAssignment, computeScheduleStatus } from '../../components/schedule/scheduleStatus';
 import { nutritionService } from '../../services/nutrition';
 import ScheduleBoard from '../../components/schedule/ScheduleBoard';
 import { groupBySlot } from '../../components/schedule/scheduleRollup';
@@ -147,7 +147,7 @@ const AdminV2NutritionSchedule = () => {
     return scheduled.map(item => {
       const status = computeScheduleStatus(item);
       let bucket;
-      if (status === 'completed' || status === 'skipped') bucket = 'completed';
+      if (item.completed || status === 'skipped') bucket = 'completed';
       else if (status === 'missed') bucket = 'missed';
       else if (status === 'due_on_time' || status === 'due_warning') bucket = 'ready';
       else bucket = 'upcoming'; // 'pending'
@@ -176,6 +176,7 @@ const AdminV2NutritionSchedule = () => {
   };
 
   const getStatusText = (item) => {
+    if (item._status === 'covered') return 'Calendar covered';
     if (item._status === 'skipped') return 'Skipped';
     if (item._bucket === 'completed') return item.is_prn ? 'PRN Logged' : 'Completed';
     if (item._bucket === 'missed') return 'Missed';
@@ -227,7 +228,7 @@ const AdminV2NutritionSchedule = () => {
       ? `flush-${item.followup_id}`
       : `${item.schedule_id ?? 'prn'}-${item.scheduled_time}`,
     title: item.name,
-    meta: item._detail || undefined,
+    meta: [item._detail, calendarAssignment(item)].filter(Boolean).join(' · '),
     prn: item.is_prn,
     scheduleLine: item.completed_at
       ? `Completed at ${new Date(item.completed_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', hour12: true })}`

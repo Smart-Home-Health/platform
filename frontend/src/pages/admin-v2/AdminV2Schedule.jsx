@@ -24,7 +24,7 @@ import { nutritionService } from '../../services/nutrition';
 import {
   feedTarget, rowIsValid, rowToItemPayload, rowsFromScheduleRow,
 } from '../../components/nutrition/intakeItemRows';
-import config from '../../config';
+import config, { apiFetch } from '../../config';
 import { useAuth } from '../../contexts/AuthContext';
 import { useAdminPatient } from '../../contexts/AdminPatientContext';
 import {
@@ -45,7 +45,7 @@ import '../../components/vc/entity-card.css';
 import './settings/settings-page.css';
 import './AdminV2.css';
 import { slotLabel } from '../../components/schedule/scheduleRollup';
-import { overdueLabel, graceTitle } from '../../components/schedule/scheduleStatus';
+import { calendarAssignment, overdueLabel, graceTitle } from '../../components/schedule/scheduleStatus';
 import './vc-schedule.css'; // bedside-monitor skin (dark theme only)
 
 // "Yesterday" or the short weekday for a prior-day due time; the Overdue
@@ -96,8 +96,34 @@ function ScheduleItemTime({ item }) {
   return <span className="admin-v2-schedule-item-time" title={title}><ClockIcon size={12} />{text}</span>;
 }
 
+function CalendarItemDetails({ item, onReopen, onRecord }) {
+  const assignment = calendarAssignment(item);
+  if (item.status !== 'covered') {
+    return assignment && <span className="admin-v2-schedule-item-category">{assignment}</span>;
+  }
+  return (
+    <div className="schedule-calendar-details" onClick={event => event.stopPropagation()}>
+      <span>Calendar covered{assignment && ` · ${assignment}`}</span>
+      {onRecord && <button type="button" className="sb-btn ghost" onClick={onRecord}>Record actual care</button>}
+      {item.calendar_coverage?.can_reopen && (
+        <button type="button" className="sb-btn ghost" onClick={onReopen}>Reopen</button>
+      )}
+    </div>
+  );
+}
+
+const EMPTY_SCHEDULE = { medications: [], nutrition: [], care_tasks: [] };
+
+function formatDateForApi(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 const AdminV2Schedule = () => {
   const { user } = useAuth();
+  const mayRecord = permission => user?.is_system_admin || user?.permissions?.includes(permission);
   const [searchParams, setSearchParams] = useSearchParams();
   const scrollContainerRef = useRef(null);
   const { 
@@ -118,12 +144,14 @@ const AdminV2Schedule = () => {
   const [mobileTab, setMobileTab] = useState('medications');
   
   // Schedule data state
-  const [scheduleData, setScheduleData] = useState({
-    medications: [],
-    nutrition: [],
-    care_tasks: []
-  });
-  const [loading, setLoading] = useState(false);
+  const patientId = selectedPatient?.id;
+  const dateParam = formatDateForApi(selectedDate);
+  const viewKey = `${patientId}/${dateParam}`;
+  const [snapshot, setSnapshot] = useState(null);
+  const current = snapshot?.viewKey === viewKey ? snapshot : null;
+  const scheduleData = current?.data ?? EMPTY_SCHEDULE;
+  const loading = !!patientId && !current;
+  const refreshRef = useRef(null);
   const [error, setError] = useState(null);
   const [completing, setCompleting] = useState({}); // Track items being completed
   
@@ -201,16 +229,6 @@ const AdminV2Schedule = () => {
     return `${year}-${month}-${day}T${hh}:${mm}`;
   };
 
-  // Format date for API (YYYY-MM-DD) in local time — using toISOString here would
-  // shift the date by one day in any timezone where the UTC offset has crossed midnight
-  // (e.g. an evening in the US would send tomorrow's date to the backend).
-  const formatDateForApi = (date) => {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  };
-
   // Format date for display
   const formatDateDisplay = (date) => {
     return date.toLocaleDateString('en-US', { 
@@ -266,60 +284,81 @@ const AdminV2Schedule = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one-way context→URL sync; runs only when the selection changes
   }, [contextPatient]);
 
-  // Fetch schedule when patient or date changes
+  // One request at a time for the displayed patient/day. An explicit refresh
+  // after a mutation supersedes an earlier poll, even if its response was slow.
   useEffect(() => {
-    if (selectedPatient) {
-      fetchSchedule();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fetch helper is recreated each render; effect is keyed on patient change only
-  }, [selectedPatient, selectedDate]);
+    if (!patientId) return;
+    let pending = null;
+    setSnapshot(null);
+    setError(null);
 
-  // Scroll to current hour on load
-  useEffect(() => {
-    if (scrollContainerRef.current && isToday(selectedDate)) {
-      const currentHour = new Date().getHours();
-      const hourRow = scrollContainerRef.current.querySelector(`[data-hour="${currentHour}"]`);
-      if (hourRow) {
-        hourRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-    }
-  }, [scheduleData, selectedDate]);
-
-  const fetchSchedule = async () => {
-    if (!selectedPatient) return;
-    
-    try {
-      setLoading(true);
-      setError(null);
-      
-      const dateParam = formatDateForApi(selectedDate);
-      // Pass user's TZ offset (minutes user-local is ahead of UTC). The backend
-      // uses this to compute the user-local day's UTC range so cron firings,
-      // completion logs, and PRN doses all bucket onto the right day.
-      const tzOffsetMinutes = -new Date().getTimezoneOffset();
-      const response = await fetch(
-        `${config.apiUrl}/api/schedule/daily?patient_id=${selectedPatient.id}&target_date=${dateParam}&tz_offset_minutes=${tzOffsetMinutes}`,
-        { credentials: 'include' }
-      );
-
-      if (response.ok) {
-        const data = await response.json();
-        
-        setScheduleData({
-          medications: (data.medications || []).map(withLocalTimes),
-          nutrition: (data.nutrition || []).map(withLocalTimes),
-          care_tasks: (data.care_tasks || []).map(withLocalTimes)
+    async function load(background = false) {
+      if (background && pending) return;
+      pending?.abort();
+      const controller = new AbortController();
+      pending = controller;
+      if (!background) setError(null);
+      try {
+        const tzOffset = -new Date(dateParam + 'T12:00:00').getTimezoneOffset();
+        const params = new URLSearchParams({ patient_id: patientId, target_date: dateParam, tz_offset_minutes: tzOffset });
+        const response = await fetch(`${config.apiUrl}/api/schedule/daily?${params}`, {
+          credentials: 'include', signal: controller.signal,
         });
-      } else {
-        setError('Failed to load schedule');
+        if (!response.ok) {
+          if (!controller.signal.aborted) {
+            const denied = [401, 403, 404].includes(response.status);
+            setSnapshot(previous => ({
+              viewKey, data: denied ? null : previous?.data, error: 'Failed to load schedule',
+            }));
+          }
+          return;
+        }
+        const data = await response.json();
+        if (!controller.signal.aborted) setSnapshot({
+          viewKey,
+          data: {
+            medications: (data.medications || []).map(withLocalTimes),
+            nutrition: (data.nutrition || []).map(withLocalTimes),
+            care_tasks: (data.care_tasks || []).map(withLocalTimes),
+          },
+        });
+      } catch {
+        if (!controller.signal.aborted) setSnapshot(previous => ({
+          viewKey, data: previous?.data, error: 'Error connecting to server',
+        }));
+      } finally {
+        if (pending === controller) pending = null;
       }
-    } catch (err) {
-      setError('Error connecting to server');
-      console.error('Error fetching schedule:', err);
-    } finally {
-      setLoading(false);
     }
-  };
+
+    const poll = () => {
+      if (!document.hidden && dateParam === formatDateForApi(new Date())) load(true);
+    };
+    refreshRef.current = load;
+    load();
+    const interval = setInterval(poll, 60000);
+    document.addEventListener('visibilitychange', poll);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', poll);
+      pending?.abort();
+      refreshRef.current = null;
+    };
+  }, [patientId, dateParam, viewKey]);
+
+  // Mutations can resolve after navigation. Refresh whichever day is active.
+  const fetchSchedule = () => refreshRef.current?.();
+
+  // Center the current hour once after arriving on today's schedule. Polls and
+  // charting refreshes keep the same view key and leave the scroll position alone.
+  const loadedView = current?.data ? viewKey : null;
+  useEffect(() => {
+    if (loadedView && dateParam === formatDateForApi(new Date())) {
+      const hour = new Date().getHours();
+      const row = scrollContainerRef.current?.querySelector(`[data-hour="${hour}"]`);
+      row?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [loadedView, dateParam]);
 
   const handleSelectPatient = (patient) => {
     setContextPatient(patient);
@@ -328,7 +367,7 @@ const AdminV2Schedule = () => {
 
   // Open completion modal for a single item
   const openCompleteModal = (type, item) => {
-    if (item.completed) return;
+    if (item.completed && item.status !== 'covered') return;
     
     setCompleteModalData({
       type,
@@ -532,6 +571,19 @@ const AdminV2Schedule = () => {
   // Legacy handlers that now open modal (keeping for backwards compatibility if needed)
   const handleCompleteItem = (type, item) => {
     openCompleteModal(type, item);
+  };
+
+  const reopenCoverage = async (item) => {
+    try {
+      const response = await apiFetch(
+        `${config.apiUrl}/api/patients/${selectedPatient.id}/calendar/coverage/${item.calendar_coverage.id}/reopen`,
+        { method: 'POST' }
+      );
+      if (!response.ok) throw new Error('Could not reopen this occurrence.');
+      await fetchSchedule();
+    } catch (err) {
+      setError(err.message);
+    }
   };
 
   // ---- Post-feed flush follow-up ----
@@ -808,6 +860,7 @@ const AdminV2Schedule = () => {
           <div className="admin-v2-schedule-item-header">
             <ScheduleItemTime item={med} />
             <span className="admin-v2-schedule-item-name">{med.name}</span>
+            <CalendarItemDetails item={med} />
             {med.in_grace && (
               <span className="admin-v2-badge admin-v2-badge-overdue" title={graceTitle(med)}>
                 {overdueLabel(med)}
@@ -849,8 +902,8 @@ const AdminV2Schedule = () => {
       <div className="admin-v2-page">
         {selectedPatient ? (
           <>
-            {error && (
-              <div className="em-error" role="alert" style={{ marginBottom: '1rem' }}>{error}</div>
+            {(error || current?.error) && (
+              <div className="em-error" role="alert" style={{ marginBottom: '1rem' }}>{error || current.error}</div>
             )}
 
             {/* Date Navigation */}
@@ -1087,7 +1140,7 @@ const AdminV2Schedule = () => {
                                         if (isFlush) openFlushModal(item);
                                         else handleCompleteItem('nutrition', item);
                                       }}
-                                      role="button"
+                                      role={isActionable ? 'button' : undefined}
                                       tabIndex={isActionable ? 0 : -1}
                                       title={isPrn ? (isOutput ? 'Output logged ad-hoc' : 'Intake logged ad-hoc')
                                         : isFlush ? 'Post-feed flush — run or skip'
@@ -1096,6 +1149,8 @@ const AdminV2Schedule = () => {
                                       <div className="admin-v2-schedule-item-header">
                                         <ScheduleItemTime item={item} />
                                         <span className="admin-v2-schedule-item-name">{item.name}</span>
+                                        <CalendarItemDetails item={item} onReopen={() => reopenCoverage(item)}
+                                          onRecord={mayRecord('nutrition.create') ? () => openCompleteModal('nutrition', item) : undefined} />
                                         {isPrn && (
                                           <span
                                             className={`admin-v2-badge admin-v2-badge-prn admin-v2-badge-prn-${isOutput ? 'out' : 'in'}`}
@@ -1221,7 +1276,7 @@ const AdminV2Schedule = () => {
                                     <div
                                       className={`admin-v2-schedule-item ${task.completed ? 'completed' : 'clickable'} ${completing[itemKey] ? 'completing' : ''}`}
                                       onClick={(e) => { e.stopPropagation(); if (!task.completed) handleCompleteItem('care-task', task); }}
-                                      role="button"
+                                      role={task.completed ? undefined : 'button'}
                                       tabIndex={task.completed || isPrn ? -1 : 0}
                                       title={isPrn ? 'PRN care task — completed ad-hoc' : undefined}
                                       style={task.category_color ? { borderLeft: `3px solid ${task.category_color}` } : {}}
@@ -1229,6 +1284,8 @@ const AdminV2Schedule = () => {
                                       <div className="admin-v2-schedule-item-header">
                                         <ScheduleItemTime item={task} />
                                         <span className="admin-v2-schedule-item-name">{task.name}</span>
+                                        <CalendarItemDetails item={task} onReopen={() => reopenCoverage(task)}
+                                          onRecord={mayRecord('care_tasks.perform') ? () => openCompleteModal('care-task', task) : undefined} />
                                         {isPrn && (
                                           <span className="admin-v2-badge admin-v2-badge-prn" title="As-needed care task">
                                             PRN

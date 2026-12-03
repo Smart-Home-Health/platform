@@ -19,7 +19,7 @@ import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import AdminV2Layout from './AdminV2Layout';
 import { PatientSelectorModal } from './components';
-import config from '../../config';
+import config, { apiFetch } from '../../config';
 import { useAuth } from '../../contexts/AuthContext';
 import { useAdminPatient } from '../../contexts/AdminPatientContext';
 import { MedicationsIcon } from '../../components/Icons';
@@ -30,9 +30,9 @@ import ConfirmSheet from '../../components/vc/ConfirmSheet';
 import '../../components/vc/entity-card.css';
 import './AdminV2.css';
 import './settings/settings-page.css';
-import { overdueLabel } from '../../components/schedule/scheduleStatus';
+import { calendarAssignment, overdueLabel } from '../../components/schedule/scheduleStatus';
 
-const AdminV2MedicationsSchedule = () => {
+const PatientMedicationSchedule = ({ patientContext }) => {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const { 
@@ -40,7 +40,7 @@ const AdminV2MedicationsSchedule = () => {
     selectedPatient: contextPatient, 
     selectPatient: setContextPatient,
     loadingPatients 
-  } = useAdminPatient();
+  } = patientContext;
   
   // Use context patient as the source of truth
   const selectedPatient = contextPatient;
@@ -107,10 +107,7 @@ const AdminV2MedicationsSchedule = () => {
       setLoading(true);
       setError(null);
       
-      const response = await fetch(
-        `${config.apiUrl}/api/schedules/daily?patient_id=${selectedPatient.id}`,
-        { credentials: 'include' }
-      );
+      const response = await apiFetch(`${config.apiUrl}/api/schedules/daily?patient_id=${selectedPatient.id}`);
 
       if (response.ok) {
         const data = await response.json();
@@ -196,7 +193,8 @@ const AdminV2MedicationsSchedule = () => {
     return {
       id: `${item.schedule_id}-${item.scheduled_time}`,
       title: item.medication_name,
-      meta: [`${item.dose_amount} ${item.dose_unit || 'units'}`, item.concentration].filter(Boolean).join(' · '),
+      meta: [`${item.dose_amount} ${item.dose_unit || 'units'}`, item.concentration, calendarAssignment(item)]
+        .filter(Boolean).join(' · '),
       scheduleLine: item.actual_time
         ? `Taken at ${new Date(item.actual_time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', hour12: true })}`
         : recurrenceLabel(item.description),
@@ -477,4 +475,7 @@ const AdminV2MedicationsSchedule = () => {
   );
 };
 
-export default AdminV2MedicationsSchedule;
+export default function AdminV2MedicationsSchedule() {
+  const patientContext = useAdminPatient();
+  return <PatientMedicationSchedule key={patientContext.selectedPatient?.id ?? 'none'} patientContext={patientContext} />;
+}

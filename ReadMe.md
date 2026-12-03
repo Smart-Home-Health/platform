@@ -22,6 +22,7 @@ browser over WebSockets and bridges to MQTT / home‑automation systems.
 - **Medications** — schedules, administration logging, adherence history, and overdue/
   grace‑period handling
 - **Care tasks** — categorized recurring tasks with scheduling and completion logs
+- **Care calendar** — appointments, linked nursing shifts and time-based caregiver assignments in one patient calendar
 - **Equipment & DME** — equipment tracking with change logs, plus durable medical
   equipment (DME) shipment tracking and alerts
 - **Nutrition** — intake, output, goals, and scheduled targets
@@ -39,8 +40,8 @@ browser over WebSockets and bridges to MQTT / home‑automation systems.
 
 **Platform**
 - **Multi‑patient and multi‑business** support
-- **Medication plan MCP server** for patient-scoped agent administration through Keywright.
-  [Setup and supplement swap workflow](addon/DOCS.md#medication-plan-tools-for-keywright)
+- **MCP tools for agents** to manage one patient’s medication plan and care calendar through Keywright.
+  [Setup and agent workflows](addon/DOCS.md#calendar-and-medication-plan-tools-for-keywright)
 - **Role‑based access control** — users, roles, and fine‑grained permissions
 - **Patient backup & restore** of care records and stored attachments, with
   relationship remapping and attachment integrity checks. See the
@@ -177,6 +178,33 @@ docker compose exec backend alembic upgrade head
 - **Edge devices** — the external `shh-reader` app streams readings from serial/GPIO
   devices over the readers WebSocket channel
 - **Real‑time monitoring** — watch live data update on the dashboard
+
+### Care calendar
+
+Open **Care → Calendar** for a patient, select a day and tap the floating **+** to add an entry. Use **Appointment** for a visit, **Nursing shift** to link a nurse’s user profile, or **Care assignment** to give someone specific care categories. Entries can repeat daily or on selected weekdays. For an overnight shift, set the end on the following date.
+
+The nurse picker lists active account administrators and users with care access to the selected patient. Grant the nurse access from their user profile if they need to appear in the picker.
+
+For example, assign morning medications to Natasha and morning care tasks to John, then create an evening medication assignment for John. At a handoff, the next window takes effect at its start time. For overlapping windows, an individual task category takes precedence over all care tasks. Among equally specific windows, a one-time entry takes precedence over a repeating entry, then the latest start wins.
+
+For school or nursing hours, select the nutrition or task categories handled there and enable **Automatic coverage** for those categories. As each item comes due, the Daily Schedule marks it **Calendar covered**. A caregiver can record the actual care separately, and calendar managers can reopen a covered occurrence. Calories, fluids and medication administration require an actual log.
+
+The calendar API exposes the responsible user at a specified instant through `GET /api/patients/{patient_id}/calendar/responsibility`.
+
+Agents can use the configured MCP endpoint to create, edit, and delete appointments, nursing shifts, and care assignments. `get_calendar` returns the patient, calendar entries, eligible caregivers, care categories, and the revision needed for a write. Editing or deleting a recurring entry affects its whole series. [MCP setup and calendar tools](addon/DOCS.md#calendar-and-medication-plan-tools-for-keywright)
+
+#### Subscribe a nurse’s calendar app
+
+Open Health Hub over HTTPS. Under **Configuration → Directory → Users**, open the nurse’s profile and choose **iCal subscriptions**. Select the patient and choose **Create calendar password**. Nurses can also open **iCal subscriptions** from the navigation menu to set up their own phones. The password is shown once and grants read-only access to that patient’s feed. Give the nurse the HTTPS calendar URL, generated username and password. Older link-only subscriptions need to be set up again.
+
+- **iPhone** — In **Settings → Apps → Calendar → Calendar Accounts**, tap **Add Account → Other → Add Subscribed Calendar**. Paste the HTTPS calendar URL into **Server**, tap **Next**, enter the calendar username and password when prompted, then save. Events appear in Apple Calendar. [Apple’s calendar account guide](https://support.apple.com/guide/iphone/ipha0d932e96/ios)
+- **Android with Google Calendar** — Open **ICSx⁵**, tap **+**, enter the URL and credentials, and save the subscription. In the Google Calendar app, open the menu and turn on the calendar name you chose in ICSx⁵. ICSx⁵ handles refreshes on the phone. Google Calendar’s web **From URL** option accepts public feeds. [ICSx⁵ setup](https://icsx5.bitfire.at/usage/) · [Google Calendar subscriptions](https://support.google.com/calendar/answer/37100?hl=en)
+
+The feed includes the patient’s appointments and the nurse’s own shifts and care assignments. A one-time event appears when it is underway or starts within the next 14 days. For example, you can book a visit six months ahead in Health Hub, and the nurse will see it on the first refresh inside that two-week window. A recurring series first appears when an occurrence falls in the window. The calendar app can then show later repeats, up to two years ahead or the series end date.
+
+Use an HTTPS address the nurse’s phone can reach, with a certificate the phone trusts. From Home Assistant’s sidebar or an HTTP LAN preview, enter your HTTPS reverse-proxy address. To expose only the feed, forward `/api/calendar-feed/care.ics` to the app’s IP and port. Pass the `Authorization` header through to Health Hub and disable shared caching for this route. A browser-based proxy sign-in page would interrupt the phone’s background refresh.
+
+To replace a lost password or revoke a calendar login, return to **iCal subscriptions**. Deactivating the nurse or removing their patient access also stops future downloads. Calendar apps may keep events already on the phone.
 
 ### Device integration via MQTT
 

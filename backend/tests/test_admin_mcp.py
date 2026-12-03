@@ -17,21 +17,26 @@
 import asyncio
 import json
 import secrets
+from datetime import datetime, timedelta, timezone
 
 import httpx2
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from icalendar import Calendar
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
+from sqlalchemy import event
 from sqlalchemy.orm import sessionmaker
 
 from admin_mcp import register_admin_mcp
 from crud.medications import stage_medication, stage_medication_schedule
 from crud.patients import create_patient
 from middleware import AuthenticationMiddleware
+from models.calendar_coverage import CalendarCoverage
 from models.users import AuditLog
 from schemas.medication_log import MedicationLog
+from test_calendar_coverage import _entry, _schedules
 from utils.datetime_utils import utc_now
 
 HOST = "health.example.test"
@@ -78,6 +83,24 @@ def target(client):
     return {k: snapshot[k] for k in ("patient_id", "revision")}
 
 
+VISIT = {
+    "kind": "appointment", "title": "Clinic visit", "location": "West clinic",
+    "starts_at": "2027-03-10T10:00", "ends_at": "2027-03-10T11:00",
+    "timezone": "America/New_York",
+}
+
+
+def calendar(client):
+    result = call(client, "get_calendar", {"start": "2027-03-08", "end": "2027-03-15"})
+    assert not result.get("isError"), result
+    return result["structuredContent"]
+
+
+def calendar_target(client):
+    snapshot = calendar(client)
+    return {k: snapshot[k] for k in ("patient_id", "revision")}
+
+
 def test_broker_client_discovers_exact_tools(service):
     app, headers = service
 
@@ -90,8 +113,17 @@ def test_broker_client_discovers_exact_tools(service):
                 assert {t.name for t in tools} == {
                     "get_medication_plan", "add_medication", "retire_medication",
                     "set_medication_schedule", "replace_medications",
+                    "get_calendar", "create_calendar_entry", "update_calendar_entry", "delete_calendar_entry",
                 }
+                by_name = {t.name: t for t in tools}
+                assert by_name["get_calendar"].annotations.read_only_hint is True
+                for name in ("create_calendar_entry", "update_calendar_entry", "delete_calendar_entry"):
+                    assert by_name[name].annotations.read_only_hint is False
+                    assert by_name[name].annotations.open_world_hint is False
                 result = await broker.call_tool("get_medication_plan", {})
+                assert not result.is_error
+                assert result.structured_content["patient_name"] == "Pat Ient"
+                result = await broker.call_tool("get_calendar", {})
                 assert not result.is_error
                 assert result.structured_content["patient_name"] == "Pat Ient"
                 for forbidden in ("administer_medication", "perform_care_task", "log_nutrition_intake", "call_api"):
@@ -209,3 +241,137 @@ def test_edit_existing_ui_medication_with_legacy_schedule(service, admin_client,
     row, = admin_client.get(f"/api/medications/{med_id}/schedules").json()["schedules"]
     assert (row["cron_expression"], row["notes"], row["grace_period_hours"]) == ("0 21 * * *", "Original label", 3)
     assert (row["dose_amount"], row["patient_id"]) == (1, None)
+
+
+def test_agent_calendar_crud_visible_to_ui_and_subscriber(service, admin_client, admin_user, patient,
+                                                         db_session, monkeypatch):
+    root = f"/api/patients/{patient.id}/calendar"
+    now = datetime(2027, 3, 8, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr("routes.calendar_subscriptions.utc_now", lambda: now)
+    calendar_login = admin_client.post(f"{root}/subscriptions/{admin_user.id}").json()
+    app, headers = service
+
+    def in_app():
+        db_session.expire_all()
+        data = admin_client.get(root, params={"start": "2027-03-08", "end": "2027-03-15"}).json()
+        return [occurrence["entry"] for occurrence in data["occurrences"]]
+
+    def on_device():
+        response = admin_client.get(calendar_login["path"], auth=(calendar_login["username"], calendar_login["password"]))
+        assert response.status_code == 200
+        return Calendar.from_ical(response.content).walk("VEVENT")
+
+    with TestClient(app, base_url=BASE, headers=headers) as client:
+        args = {**calendar_target(client), "entry": VISIT}
+        created = call(client, "create_calendar_entry", args)["structuredContent"]
+        entry_id = created["entry_id"]
+        assert call(client, "create_calendar_entry", args)["isError"]
+        initial, = in_app()
+        event, = on_device()
+        assert initial["id"] == entry_id and str(event["SUMMARY"]) == initial["title"] == "Clinic visit"
+        uid = event["UID"]
+
+        stale = {**calendar_target(client), "entry_id": entry_id}
+        moved = {**VISIT, "location": "East clinic", "starts_at": "2027-03-10T10:30"}
+        assert admin_client.put(f"{root}/{entry_id}", json=moved).status_code == 200
+        assert call(client, "update_calendar_entry", {**stale, "changes": {"location": "Lost edit"}})["isError"]
+        assert call(client, "delete_calendar_entry", stale)["isError"]
+
+        edit = {**calendar_target(client), "entry_id": entry_id, "changes": {"title": "Clinic follow-up"}}
+        assert call(client, "update_calendar_entry", edit)["structuredContent"] == {"entry_id": entry_id}
+        current, = in_app()
+        assert (current["title"], current["location"], current["starts_at"]) == (
+            "Clinic follow-up", "East clinic", "2027-03-10T10:30:00")
+        assert current["ends_at"] == initial["ends_at"]
+        event, = on_device()
+        assert (str(event["SUMMARY"]), str(event["LOCATION"]), event["UID"]) == (
+            current["title"], current["location"], uid)
+        assert calendar(client)["occurrences"][0]["entry"] == current
+
+        remove = {**calendar_target(client), "entry_id": entry_id}
+        assert call(client, "delete_calendar_entry", remove)["structuredContent"] == {"deleted_entry_id": entry_id}
+        assert call(client, "delete_calendar_entry", remove)["isError"]
+        assert call(client, "create_calendar_entry", args)["isError"]  # Old request after returning to an empty calendar.
+        assert in_app() == on_device() == []
+        assert calendar(client)["occurrences"] == []
+
+    writes = db_session.query(AuditLog).filter(AuditLog.action.like("mcp.%"), AuditLog.resource_id == patient.id)
+    assert [(row.action, json.loads(row.details)) for row in writes.order_by(AuditLog.id)] == [
+        ("mcp.create_calendar_entry", {"entry_id": entry_id}),
+        ("mcp.update_calendar_entry", {"entry_id": entry_id}),
+        ("mcp.delete_calendar_entry", {"deleted_entry_id": entry_id}),
+    ]
+
+
+def test_agent_calendar_scope_validation_and_recurring_assignments(service, admin_client, admin_user,
+                                                                  limited_user, db_session, patient):
+    other = create_patient(db_session, {"first_name": "Other", "last_name": "Patient", "account_id": patient.account_id})
+    foreign_root = f"/api/patients/{other.id}/calendar"
+    foreign = admin_client.post(foreign_root, json={**VISIT, "title": "Foreign visit"}).json()["id"]
+    app, headers = service
+    shift = {**VISIT, "kind": "nursing", "title": "Night nursing", "user_id": admin_user.id,
+             "starts_at": "2027-03-10T20:00", "ends_at": "2027-03-11T08:00", "repeat": "daily",
+             "repeat_until": "2027-03-14", "categories": ["nutrition"], "auto_complete": ["nutrition"]}
+    with TestClient(app, base_url=BASE, headers=headers) as client:
+        snapshot = calendar(client)
+        assert snapshot["occurrences"] == []
+        assert admin_user.id in {u["id"] for u in snapshot["users"]}
+        assert limited_user.id not in {u["id"] for u in snapshot["users"]}
+        assert "nutrition" in {c["key"] for c in snapshot["categories"]}
+        baseline = {k: snapshot[k] for k in ("patient_id", "revision")}
+        assert call(client, "get_calendar", {"patient_id": other.id})["isError"]
+        assert call(client, "get_calendar", {"start": "2027-01-01", "end": "2028-01-01"})["isError"]
+        assert call(client, "create_calendar_entry", {**baseline, "patient_id": other.id, "entry": VISIT})["isError"]
+        assert call(client, "update_calendar_entry", {**baseline, "entry_id": foreign, "changes": {"title": "X"}})["isError"]
+        assert call(client, "delete_calendar_entry", {**baseline, "entry_id": foreign})["isError"]
+        for invalid in ({"user_id": limited_user.id}, {"categories": ["medications"], "auto_complete": ["medications"]},
+                        {"repeat": "weekly", "weekdays": []}, {"ends_at": shift["starts_at"]}):
+            assert call(client, "create_calendar_entry", {**baseline, "entry": {**shift, **invalid}})["isError"]
+        assert calendar(client) == snapshot
+
+        entry_id = call(client, "create_calendar_entry", {**baseline, "entry": shift})["structuredContent"]["entry_id"]
+        occurrences = calendar(client)["occurrences"]
+        assert len(occurrences) == 5 and {row["entry"]["id"] for row in occurrences} == {entry_id}
+        args = {**calendar_target(client), "entry_id": entry_id}
+        for invalid in ({}, {"title": None}, {"categories": []}, {"patient_id": other.id}):
+            assert call(client, "update_calendar_entry", {**args, "changes": invalid})["isError"]
+        changes = {"kind": "responsibility", "title": "Night care"}
+        assert call(client, "update_calendar_entry", {**args, "changes": changes})["structuredContent"]["entry_id"] == entry_id
+        lookup = admin_client.get(f"/api/patients/{patient.id}/calendar/responsibility",
+                                  params={"category": "nutrition", "at": "2027-03-14T11:00:00Z"}).json()
+        assert lookup["entry_id"] == entry_id and lookup["user_id"] == admin_user.id and lookup["auto_complete"]
+        assert call(client, "delete_calendar_entry", {**calendar_target(client), "entry_id": entry_id})["structuredContent"]
+        assert not calendar(client)["occurrences"]
+    remaining, = admin_client.get(foreign_root, params={"start": "2027-03-08", "end": "2027-03-15"}).json()["occurrences"]
+    assert remaining["entry"]["id"] == foreign and remaining["entry"]["title"] == "Foreign visit"
+
+
+def test_calendar_delete_audits_and_reconciles_in_one_transaction(service, patient, admin_user, db_session, monkeypatch):
+    app, headers = service
+    start = datetime(2027, 3, 10, 8, tzinfo=timezone.utc)
+    task, _ = _schedules(db_session, patient.id, start - timedelta(hours=1))
+    shift = _entry(db_session, patient.id, start + timedelta(minutes=30), admin_user.id,
+                   start, start + timedelta(hours=3), ["care_tasks"])
+    db_session.commit()
+    monkeypatch.setattr("crud.calendar_coverage.utc_now", lambda: start + timedelta(hours=1, minutes=30))
+    notifications = []
+    monkeypatch.setattr("modules.calendar_coverage.publish_due_counts_changed", lambda *args: notifications.append(args))
+    coverage = db_session.query(CalendarCoverage).filter_by(patient_id=patient.id)
+
+    def fail_audit(*_):
+        raise RuntimeError("Synthetic audit failure")
+
+    with TestClient(app, base_url=BASE, headers=headers) as client:
+        args = {**calendar_target(client), "entry_id": shift.id}
+        event.listen(AuditLog, "before_insert", fail_audit)
+        try:
+            assert call(client, "delete_calendar_entry", args)["isError"]
+        finally:
+            event.remove(AuditLog, "before_insert", fail_audit)
+        assert coverage.count() == 0 and notifications == []
+        assert calendar(client)["occurrences"][0]["entry"]["id"] == shift.id
+        assert call(client, "delete_calendar_entry", args)["structuredContent"] == {"deleted_entry_id": shift.id}
+        assert calendar(client)["occurrences"] == []
+        row = coverage.one()
+        assert (row.scheduled_time, row.care_task_schedule_id, row.entry_id) == (start + timedelta(hours=1), task.id, None)
+        assert notifications == [("care_tasks", patient.id)]

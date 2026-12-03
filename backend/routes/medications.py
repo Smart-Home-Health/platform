@@ -23,7 +23,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from typing import Optional, List
 from db import get_db
-from dependencies import require_read_access, get_current_user
+from dependencies import optional_calendar_reader, require_read_access, get_current_user
+from crud.calendar_coverage import add_calendar_details
 from models.medications import (
     MedicationCreate,
     MedicationUpdate,
@@ -490,10 +491,13 @@ async def toggle_medication_schedule_active_endpoint(schedule_id: int, db: Sessi
 
 
 @router.get("/schedules/daily")
-async def get_daily_medication_schedule_endpoint(patient_id: Optional[int] = None, db: Session = Depends(get_db), _: bool = Depends(require_read_access)):
+async def get_daily_medication_schedule_endpoint(patient_id: Optional[int] = None, db: Session = Depends(get_db),
+                                                 _: bool = Depends(require_read_access),
+                                                 calendar_user=Depends(optional_calendar_reader)):
     """Get today's scheduled medications plus yesterday's missed medications."""
     try:
         daily_schedule = get_daily_medication_schedule(db, patient_id=patient_id)
+        add_calendar_details(db, patient_id, daily_schedule['scheduled_medications'], calendar_user, item_type='medication')
         return daily_schedule
     except Exception as e:
         logger.error(f"Error getting daily medication schedule: {e}")

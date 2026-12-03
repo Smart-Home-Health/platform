@@ -22,17 +22,7 @@
 .diary-study h1 { margin: 0; font-size: 1.2rem; line-height: 1.25; }
 .diary-study p { margin: .15rem 0 0; color: var(--vc-text-secondary); font-size: .875rem; }
 .diary-detail { display: grid; gap: .75rem; overflow-wrap: anywhere; }
-.diary-detail:has(.diary-add) { padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px)); }
-.diary-more, .diary-add { display: grid; place-items: center; cursor: pointer; }
-.diary-more { flex: none; width: 44px; height: 44px; border: 1px solid var(--vc-line-strong); border-radius: 8px; background: transparent; color: var(--vc-text-secondary); }
-.diary-add {
-  position: fixed; z-index: 30;
-  right: max(1rem, env(safe-area-inset-right)); bottom: max(1rem, env(safe-area-inset-bottom));
-  width: 52px; height: 52px; border-radius: 50%; border: 1px solid var(--vc-line-strong);
-  background: var(--vc-data-live); color: var(--vc-text-on-accent); box-shadow: 0 3px 12px #0005;
-}
-body:has(.vkb-launcher) .diary-add { bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 52px); }
-body:has(.vkb-launcher) .diary-detail:has(.diary-add) { padding-bottom: calc(5rem + 52px + env(safe-area-inset-bottom, 0px)); }
+.diary-more { display: grid; place-items: center; cursor: pointer; flex: none; width: 44px; height: 44px; border: 1px solid var(--vc-line-strong); border-radius: 8px; background: transparent; color: var(--vc-text-secondary); }
 .diary-detail > .mtl { min-width: 0; }
 .diary-views { justify-self: start; display: inline-flex; border: 1px solid var(--vc-line-strong); border-radius: 8px; overflow: hidden; }
 .diary-views button { padding: .65rem .85rem; background: var(--vc-bg-raised); color: var(--vc-text-secondary); border: 0; font: inherit; cursor: pointer; }

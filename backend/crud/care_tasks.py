@@ -640,7 +640,7 @@ def get_overdue_care_tasks(db: Session, patient_id=None):
             if scheduled_time >= now:
                 continue
 
-            if care_task_occurrence_log(db, item):
+            if item.get('completed') or care_task_occurrence_log(db, item):
                 continue
 
             overdue.append({

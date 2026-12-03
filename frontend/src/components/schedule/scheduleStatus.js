@@ -29,6 +29,7 @@
 export function computeScheduleStatus(item) {
   // Terminal states recorded by the backend win over any time computation.
   if (item.skipped || item.status === 'skipped') return 'skipped';
+  if (item.status === 'covered') return 'covered';
   if (item.completed) return 'completed';
   if (item.is_yesterday) return 'missed';
 
@@ -37,6 +38,13 @@ export function computeScheduleStatus(item) {
   if (diffMin > -15) return 'due_on_time';
   if (diffMin > -60) return 'due_warning';
   return 'missed';
+}
+
+export function calendarAssignment(item) {
+  return [
+    item?.responsible_user_name && `Assigned to ${item.responsible_user_name}`,
+    item?.calendar_coverage?.title,
+  ].filter(Boolean).join(' · ');
 }
 
 /**

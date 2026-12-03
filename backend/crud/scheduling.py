@@ -25,6 +25,7 @@ from schemas.care_task_schedule import CareTaskSchedule
 from schemas.care_task_log import CareTaskLog
 from nutrition_vocab import LOCATION_LABELS, to_ml
 from care_task_vocab import completion_timing, is_nutrition_category
+from crud.calendar_coverage import mark_calendar_covered
 from crud.patients import get_active_patient, patient_account_scope
 from utils.datetime_utils import (
     utc_now,
@@ -292,6 +293,7 @@ def get_scheduled_care_tasks_for_date(db: Session, target_date=None, patient_id=
                         'care_task_description': schedule.care_task.description,
                         'patient_id': (patient_id if patient_id not in (None, -1) else
                                        schedule.patient_id or schedule.care_task.patient_id),
+                        'category_id': schedule.care_task.category_id,
                         'care_task_category_name': category_name,
                         'care_task_category_color': category_color,
                         'scheduled_time': current_time,
@@ -304,6 +306,8 @@ def get_scheduled_care_tasks_for_date(db: Session, target_date=None, patient_id=
                 logger.error(f"Error parsing cron expression '{schedule.cron_expression}' for schedule {schedule.id}: {cron_error}")
                 continue
 
+        start, end = _local_day_range_utc(target_date)
+        mark_calendar_covered(db, patient_id, 'care_tasks', scheduled_tasks, start, end)
         return sorted(scheduled_tasks, key=lambda x: x['scheduled_time'])
 
     except Exception as e:
@@ -341,7 +345,7 @@ def get_missed_care_tasks(db: Session, target_date=None):
         # Get all scheduled care tasks for the target date
         scheduled = get_scheduled_care_tasks_for_date(db, target_date)
         
-        return [item for item in scheduled if care_task_occurrence_log(db, item) is None]
+        return [item for item in scheduled if not item.get('completed') and care_task_occurrence_log(db, item) is None]
 
     except Exception as e:
         logger.error(f"Error getting missed care tasks: {e}")
@@ -411,7 +415,7 @@ def get_daily_care_task_schedule(db: Session, patient_id=None, tz=None):
                 item['notes'] = completion_log.notes
                 item['performed_by'] = completion_log.performed_by
             else:
-                item['is_completed'] = False
+                item['is_completed'] = bool(item.get('completed'))
                 item['completed_at'] = None
                 item['completed_time'] = None
                 item['performed_by'] = None
@@ -421,7 +425,7 @@ def get_daily_care_task_schedule(db: Session, patient_id=None, tz=None):
             completion_log = care_task_occurrence_log(db, item)
 
             _apply_completion(item, completion_log)
-            if not completion_log:
+            if not item['is_completed']:
                 item['status'] = 'missed'  # Default to missed for yesterday
 
             item['is_yesterday'] = True
@@ -432,7 +436,7 @@ def get_daily_care_task_schedule(db: Session, patient_id=None, tz=None):
             completion_log = care_task_occurrence_log(db, item)
 
             _apply_completion(item, completion_log)
-            if not completion_log:
+            if not item['is_completed']:
                 # Only set time-based status if not completed
                 scheduled_time = item['scheduled_time']
                 time_diff = (current_time - scheduled_time).total_seconds() / 60
@@ -1014,6 +1018,7 @@ def get_scheduled_care_tasks(db: Session, target_date, patient_id: int, tz_offse
                 'log_id': log.id,
             })
 
+        mark_calendar_covered(db, patient_id, 'care_tasks', scheduled_tasks, local_start_utc, local_end_utc)
         return sorted(scheduled_tasks, key=lambda x: x['scheduled_time'])
 
     except Exception as e:
@@ -1371,6 +1376,7 @@ def get_scheduled_nutrition(db: Session, target_date, patient_id: int, tz_offset
                 'skipped': False,
             })
 
+        mark_calendar_covered(db, patient_id, 'nutrition', scheduled_nutrition, local_start_utc, local_end_utc)
         _apply_water_budget(db, patient_id, scheduled_nutrition,
                             local_start_utc, local_end_utc)
 

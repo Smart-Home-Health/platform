@@ -59,6 +59,18 @@ const renderAt = (dock, props = {}) => {
 };
 
 describe('DoseScheduleView — narrow stop', () => {
+  it('shows which shift covered a task and keeps it out of record-all', () => {
+    const covered = {
+      ...ITEMS[0], name: 'Morning care', status: 'covered', is_completed: true,
+      _raw: { responsible_user_name: 'Natasha', calendar_coverage: { title: 'School nurse' } },
+    };
+    renderAt({}, { items: [covered], labels: TASK_LABELS, onRecordAll: vi.fn() });
+    expect(screen.getByText('Calendar covered')).toBeInTheDocument();
+    expect(screen.getByText('Assigned to Natasha · School nurse')).toBeInTheDocument();
+    expect(screen.getByText('0 of 1 need attention')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: TASK_LABELS.bulk })).toBeNull();
+  });
+
   it('leads with what is overdue and how many need attention', () => {
     renderAt({ expanded: false });
     expect(screen.getByText(/2 missed · 08:00/i)).toBeInTheDocument();

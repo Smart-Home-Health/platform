@@ -44,7 +44,8 @@ from crud.nutrition import (
 )
 from crud.users import create_audit_log
 from event_publisher import publish_due_counts_changed
-from dependencies import get_current_user, require_permission
+from crud.calendar_coverage import add_calendar_details
+from dependencies import get_current_user, require_permission, optional_calendar_reader
 from models.users import AuditLog, User
 from utils.early_administration import guard_early_administration, guard_future_administration
 from utils.medication_quantity import insufficient_quantity_response
@@ -115,6 +116,7 @@ async def get_daily_schedule(
         description="If true, also include the prior day's medications, nutrition, and care tasks (marked is_yesterday=true). Used by the live dashboard so missed items remain visible; admin views leave it off to avoid duplicating yesterday's completions.",
     ),
     db: Session = Depends(get_db),
+    calendar_user=Depends(optional_calendar_reader),
 ):
     """
     Get the complete daily schedule for a patient, organized by hour.
@@ -239,6 +241,7 @@ async def get_daily_schedule(
                 "minute": nutr["scheduled_time"].minute,
                 "notes": nutr.get("notes"),
                 "completed": nutr["completed"],
+                "status": nutr.get("status"),
                 "completed_at": nutr["completed_at"],
                 "completed_by": nutr["completed_by"],
                 "is_prn": nutr.get("is_prn", False),
@@ -254,6 +257,7 @@ async def get_daily_schedule(
             # endpoints so a field added in one place shows up in all of them.
             result["care_tasks"].append(canonical_care_task_item(task))
         
+        add_calendar_details(db, patient_id, result['medications'] + result['nutrition'] + result['care_tasks'], calendar_user)
         return result
         
     except Exception as e:

@@ -31,6 +31,7 @@
 // ScheduleList's declared taxonomy, so it is mapped rather than left to fall
 // through to the default.
 const STATUS_BUCKET = {
+  covered: 'covered',
   completed: 'given',
   skipped: 'skipped',
   missed: 'missed',
@@ -41,10 +42,11 @@ const STATUS_BUCKET = {
   due_late: 'due',
 };
 
-export const BUCKETS = ['given', 'due', 'missed', 'skipped'];
+export const BUCKETS = ['given', 'due', 'missed', 'skipped', 'covered'];
 
 export const BUCKET_LABELS = {
   given: 'Given',
+  covered: 'Calendar covered',
   due: 'Due',
   missed: 'Missed',
   skipped: 'Skipped',
@@ -62,7 +64,7 @@ export function bucketFor(status) {
  * oldest scheduled time first within each.
  */
 export function rollupSchedule(items = []) {
-  const counts = { given: 0, due: 0, missed: 0, skipped: 0 };
+  const counts = { given: 0, due: 0, missed: 0, skipped: 0, covered: 0 };
   const attention = [];
 
   for (const item of items) {

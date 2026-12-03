@@ -60,12 +60,14 @@ from schemas.dme_shipment import DMEShipment, DMEShipmentItem, DMEReceiptItem, D
 from schemas.environmental_observation import EnvironmentalObservation
 from schemas.event_diary import EventDiary, DiaryEvent
 from schemas.ha_entity_mapping import HAEntityMapping
+from models.care_calendar import CalendarEntry, CalendarSubscription
 from models.readers import Reader
 from models.ha_identity import HASeenIdentity
 from models.custom_vital_definition import CustomVitalDefinition
 from models.patient_vital_range import PatientVitalRange
 from models.patient_env_range import PatientEnvRange
 from models.patient_vent_pin import PatientVentPin, PatientVentPinState
+from models.calendar_coverage import CalendarCoverage, CalendarCoverageCursor
 from models.user_messages import UserMessage, UserMessageAcknowledgement
 from models.vent_ingested_files import VentIngestedFile
 
@@ -73,7 +75,7 @@ from models.vent_ingested_files import VentIngestedFile
 from models.schedule import CompleteItemRequest, BulkCompleteRequest
 
 __all__ = [
-    'Business', 'Provider', 'NutritionIntake', 'CareTaskCategory', 'CareTask',
+    'CalendarEntry', 'CalendarSubscription', 'Business', 'Provider', 'NutritionIntake', 'CareTaskCategory', 'CareTask',
     'CareTaskSchedule', 'CareTaskLog', 'Medication', 'MedicationSchedule',
     'MedicationLog', 'Equipment', 'EquipmentChangeLog', 'EquipmentProviderAlias',
     'EquipmentCountLog', 'MonitoringAlert',
@@ -86,6 +88,7 @@ __all__ = [
     'OrganizationType', 'PatientAccess', 'AccessLevel', 'Reader', 'CustomVitalDefinition',
     'PatientVitalRange', 'PatientEnvRange',
     'PatientVentPin', 'PatientVentPinState',
+    'CalendarCoverage', 'CalendarCoverageCursor',
     'UserMessage', 'UserMessageAcknowledgement', 'VentIngestedFile',
     'DMEShipment', 'DMEShipmentItem', 'DMEReceiptItem', 'DMEShipmentAlert', 'DMEShipmentDocument',
     'EnvironmentalObservation', 'EventDiary', 'DiaryEvent', 'HASeenIdentity', 'HAEntityMapping'

@@ -314,6 +314,8 @@ def _validate_archive(archive_bytes, contents):
     with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode='r:gz') as tar:
         members = set(tar.getnames())
     archive_tables = set(MODELS)
+    if strict and manifest.get('schema_version') in (1, 2):
+        archive_tables -= {'care_calendar_entries', 'care_calendar_coverage'}
     # Strict archives created before patient diaries have the same contract
     # for all their original tables.
     if strict and manifest.get('schema_version') == 1:
@@ -331,7 +333,7 @@ def _validate_archive(archive_bytes, contents):
             expected.add(item['member'])
     if strict:
         schema = {name: sorted(fields(MODELS[name])) for name in archive_tables}
-        if manifest.get('schema_version') not in (1, SCHEMA_VERSION) or manifest.get('tables') != schema:
+        if manifest.get('schema_version') not in (1, 2, SCHEMA_VERSION) or manifest.get('tables') != schema:
             raise ValueError('Unsupported backup schema; export and restore using a matching application version')
         if attachments is None:
             raise ValueError('Archive is missing attachment manifest')
@@ -481,6 +483,19 @@ def _restore_records(db, archive_bytes, account_id, manifest, rows, contents, me
         for field in user_fields(model):
             if field in row:
                 row[field] = resolve_user(row[field])
+        if name == 'care_calendar_entries':
+            # Historical logs may use the disabled import user. Future shifts
+            # need an active caregiver in the destination account.
+            if row.get('user_id') and not db.get(User, row['user_id']).is_active:
+                row.update(user_id=None, requires_assignee=True, auto_complete=[])
+                warnings.append('Reassign calendar entries whose caregiver is unavailable in this account.')
+            # Like the task definitions themselves, calendar assignments must
+            # drop source-specific category IDs when the catalog is absent.
+            for field in ('categories', 'auto_complete'):
+                keys = row[field]
+                row[field] = [key for key in keys if not key.startswith('care_task:')]
+                if len(keys) != len(row[field]):
+                    warnings.append('Re-select individual care-task categories on restored calendar entries.')
         for field, column in columns.items():
             if field in user_fields(model) or field in ('account_id', 'patient_id'):
                 continue
@@ -601,6 +616,12 @@ def _restore_records(db, archive_bytes, account_id, manifest, rows, contents, me
         db.query(DMEShipment).filter(DMEShipment.id == maps['dme_shipments'][old_id]).update({field: new_parent})
     if fallback_ids:
         warnings.append(f'{len(fallback_ids)} source caregiver(s) could not be matched by username; their history is attributed to the hidden Imported user.')
+    if inserted['care_calendar_entries']:
+        # Imported coverage records already describe the patient's past.
+        # Start the destination worker at restore time to avoid replaying it.
+        from models.calendar_coverage import CalendarCoverageCursor
+        from utils.datetime_utils import utc_now
+        db.add(CalendarCoverageCursor(patient_id=new_patient_id, checked_at=utc_now()))
     db.commit()
     attachments.commit()
     return {'new_patient_id': new_patient_id, 'source_patient': manifest.get('patient', {}),

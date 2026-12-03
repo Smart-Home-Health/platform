@@ -369,6 +369,9 @@ const AdminV2Dashboard = () => {
                   {hasReadAccess && (user?.is_system_admin || user?.permissions?.includes('vitals.read')) && (
                     <Link to={`/care/diary?patient=${patient.id}`} className="em-cancel">Diary</Link>
                   )}
+                  {hasReadAccess && (user?.is_system_admin || user?.permissions?.includes('calendar.read')) && (
+                    <Link to={`/care/calendar?patient=${patient.id}`} className="em-cancel">Calendar</Link>
+                  )}
                   <Link to={`/care/schedule?patient=${patient.id}`} className="em-submit">
                     <CalendarIcon size={16} /> Schedule
                   </Link>
