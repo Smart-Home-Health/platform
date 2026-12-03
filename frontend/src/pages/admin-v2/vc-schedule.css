@@ -32,6 +32,32 @@
  * category with their own configured colour. */
 @import '../../styles/vc-tokens.css';
 
+.scoped-schedule {
+  min-width: 0;
+  container-type: inline-size;
+}
+.scoped-schedule .admin-v2-schedule-header,
+.scoped-schedule .admin-v2-schedule-row {
+  grid-template-columns: clamp(3.5rem, 12%, 5rem) minmax(0, 1fr);
+}
+.scoped-schedule .admin-v2-schedule-nav {
+  flex-wrap: wrap;
+  margin-inline: 0;
+}
+@media screen {
+  .scoped-schedule .admin-v2-schedule-nav .admin-v2-btn-sm { display: inline-flex; }
+}
+@container (max-width: 32rem) {
+  .scoped-schedule .admin-v2-schedule-nav {
+    gap: 0.35rem;
+    padding: 0.5rem;
+  }
+  .scoped-schedule .admin-v2-schedule-date,
+  .scoped-schedule .admin-v2-schedule-nav .admin-v2-btn-primary { display: none; }
+  .scoped-schedule .admin-v2-date-picker { margin-inline-start: 0; }
+  .scoped-schedule .admin-v2-schedule-item-header { flex-wrap: wrap; }
+}
+
 /* ---------- Date nav ---------- */
 .admin-v2-schedule-nav {
   background: var(--vc-bg-surface);
@@ -502,6 +528,23 @@
   line-height: 1.4;
   color: var(--vc-text-secondary);
 }
+
+.schedule-routines {
+  margin-block: .25rem .75rem;
+  color: var(--vc-text-secondary);
+}
+.schedule-routines-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .3rem .8rem;
+  font-size: .88rem;
+}
+.schedule-routines-summary strong { color: var(--vc-text-primary); }
+.schedule-routines-summary a { margin-left: auto; color: var(--vc-data-live); }
+.schedule-routines-late { color: var(--vc-state-due); }
+.schedule-original-due { order: 1; }
 .schedule-calendar-details {
   display: flex;
   flex: 1 1 100%;
@@ -514,4 +557,20 @@
 .schedule-calendar-details > span { flex: 1 1 100%; }
 @media print {
   .schedule-calendar-details button { display: none; }
+}
+.schedule-timing-reason {
+  flex-basis: 100%;
+  font-size: .78rem;
+  color: var(--vc-text-secondary);
+}
+@media print { .schedule-routines { display: none; } }
+.schedule-move-feed {
+  background: transparent;
+  border: 1px solid var(--vc-line-hairline);
+  color: var(--vc-data-live);
+  border-radius: 5px;
+  padding: .3rem .55rem;
+  font: inherit;
+  font-size: .78rem;
+  cursor: pointer;
 }

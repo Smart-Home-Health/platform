@@ -114,8 +114,18 @@ def test_broker_client_discovers_exact_tools(service):
                     "get_medication_plan", "add_medication", "retire_medication",
                     "set_medication_schedule", "replace_medications",
                     "get_calendar", "create_calendar_entry", "update_calendar_entry", "delete_calendar_entry",
+                    "get_providers", "create_provider", "update_provider", "delete_provider",
+                    "get_businesses", "create_business", "update_business", "delete_business",
                 }
                 by_name = {t.name: t for t in tools}
+                for directory in ("providers", "businesses"):
+                    assert by_name[f"get_{directory}"].annotations.read_only_hint is True
+                    snapshot = await broker.call_tool(f"get_{directory}", {})
+                    assert not snapshot.is_error
+                    assert snapshot.structured_content["patient_name"] == "Pat Ient"
+                for kind in ("provider", "business"):
+                    assert by_name[f"delete_{kind}"].annotations.destructive_hint is True
+                    assert by_name[f"update_{kind}"].annotations.read_only_hint is False
                 assert by_name["get_calendar"].annotations.read_only_hint is True
                 for name in ("create_calendar_entry", "update_calendar_entry", "delete_calendar_entry"):
                     assert by_name[name].annotations.read_only_hint is False

@@ -16,11 +16,18 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import React, { useState, useEffect, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import AdminV2Layout from './AdminV2Layout';
 import { PatientSelectorModal, IntakeSheet, OutputSheet, MedicationDoseModal, UpdateQuantityModal, CareTaskCompleteModal } from './components';
 import IntakeItemsEditor from '../../components/nutrition/IntakeItemsEditor';
 import { nutritionService } from '../../services/nutrition';
+import OccurrenceReminderDialog from '../../components/schedule/OccurrenceReminderDialog';
+import { reminderDateLabel } from '../../components/schedule/reminderTiming';
+import FixedCheckDialog from '../../components/schedule/FixedCheckDialog';
+import MoveFeedDialog from '../../components/schedule/MoveFeedDialog';
+import { canRecordSchedule, hasSchedulePermission } from '../../components/schedule/schedulePermissions';
+import { scheduleManagerService } from '../../services/scheduleManager';
+import { BathroomCheckCard } from './care-profile/BathroomCheckCard';
 import {
   feedTarget, rowIsValid, rowToItemPayload, rowsFromScheduleRow,
 } from '../../components/nutrition/intakeItemRows';
@@ -39,13 +46,13 @@ import {
   PrintIcon,
   UndoIcon
 } from '../../components/Icons';
-import { getCurrentLocalDateTime, localDateTimeToUTC, checkAdministrationWindow, formatDurationMinutes } from '../../utils/timezone';
+import { getCurrentLocalDateTime, localDateTimeToUTC, checkAdministrationWindow, formatDurationMinutes, parseScheduleTimestamp } from '../../utils/timezone';
 import EntityModal, { EmField } from '../../components/vc/EntityModal';
 import '../../components/vc/entity-card.css';
 import './settings/settings-page.css';
 import './AdminV2.css';
 import { slotLabel } from '../../components/schedule/scheduleRollup';
-import { calendarAssignment, overdueLabel, graceTitle } from '../../components/schedule/scheduleStatus';
+import { overdueLabel, graceTitle } from '../../components/schedule/scheduleStatus';
 import './vc-schedule.css'; // bedside-monitor skin (dark theme only)
 
 // "Yesterday" or the short weekday for a prior-day due time; the Overdue
@@ -60,30 +67,39 @@ const dueDayLabel = (d) => {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 };
 
-// Older API records store UTC without an offset.
-function parseScheduleTimestamp(value) {
-  if (!value) return null;
-  const zoned = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : value + 'Z';
-  const date = new Date(zoned);
-  return Number.isNaN(date.getTime()) ? null : date;
-}
-
 function withLocalTimes(item) {
   const scheduledAt = parseScheduleTimestamp(item.scheduled_time);
   const completedAt = item.completed ? parseScheduleTimestamp(item.completed_at) : null;
-  const time = completedAt ?? scheduledAt;
+  const effectiveAt = parseScheduleTimestamp(item.effective_time) ?? scheduledAt;
+  const time = completedAt ?? effectiveAt;
   return {
-    ...item, scheduledAt, completedAt,
+    ...item, scheduledAt, completedAt, effectiveAt,
     hour: time?.getHours() ?? item.hour,
     minute: time?.getMinutes() ?? item.minute,
   };
 }
 
-function ScheduleItemTime({ item }) {
-  const { scheduledAt, completedAt } = item;
+function CalendarItemDetails({ item, onRecord, onReopen }) {
+  const assignment = item.responsible_user_name && `Assigned to ${item.responsible_user_name}`;
+  if (item.status !== 'covered') {
+    return assignment && <span className="admin-v2-schedule-item-category">{assignment}</span>;
+  }
+  return (
+    <div className="schedule-calendar-details">
+      <span>{['Calendar covered', assignment, item.calendar_coverage?.title].filter(Boolean).join(' · ')}</span>
+      {onRecord && <button type="button" className="cfg-ghost" onClick={onRecord}>Record actual care</button>}
+      {onReopen && item.calendar_coverage?.can_reopen && (
+        <button type="button" className="cfg-ghost" onClick={onReopen}>Reopen</button>
+      )}
+    </div>
+  );
+}
+
+function ScheduleItemHeading({ item }) {
+  const { scheduledAt, completedAt, effectiveAt } = item;
   let text = `${String(item.hour).padStart(2, '0')}:${String(item.minute).padStart(2, '0')}`;
   let title;
-  if (item.in_grace) {
+  if (item.in_grace && !item.remind_at) {
     text = `${dueDayLabel(scheduledAt)} ${text}`;
     title = graceTitle(item);
   } else if (completedAt) {
@@ -92,66 +108,193 @@ function ScheduleItemTime({ item }) {
       text = `${day} ${text}`;
     }
     title = scheduledAt ? `Given at ${text} (scheduled ${slotLabel(scheduledAt)})` : `Given at ${text}`;
+  } else if (item.managed_feed && effectiveAt && scheduledAt) {
+    if (effectiveAt.toDateString() !== scheduledAt.toDateString()) {
+      text = `${effectiveAt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${text}`;
+    }
+    title = item.timing_reason || undefined;
   }
-  return <span className="admin-v2-schedule-item-time" title={title}><ClockIcon size={12} />{text}</span>;
+  return <>
+    <span className="admin-v2-schedule-item-time" title={title}><ClockIcon size={12} />{text}</span>
+    <span className="admin-v2-schedule-item-name">{item.name}</span>
+    {!item.completed && item.reminder_state === 'missed' && <span className="admin-v2-badge admin-v2-badge-overdue">Missed</span>}
+    {item.remind_at && !item.completed && <span className="schedule-timing-reason schedule-original-due">
+      Reminder · Originally due {reminderDateLabel(item.original_due_at ?? item.scheduled_time)}
+    </span>}
+  </>;
 }
 
-function CalendarItemDetails({ item, onReopen, onRecord }) {
-  const assignment = calendarAssignment(item);
-  if (item.status !== 'covered') {
-    return assignment && <span className="admin-v2-schedule-item-category">{assignment}</span>;
+function activateGridRow(event) {
+  // Native history, undo and bulk buttons already handle their own keys.
+  if ((event.key === 'Enter' || event.key === ' ')
+      && event.target.matches('div[role="button"][tabindex="0"]')) {
+    event.preventDefault();
+    event.target.click();
   }
+}
+
+function useDailyRoutines(patientId, rows, canRead) {
+  const [state, setState] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!patientId || !canRead) return;
+    let current = true;
+    scheduleManagerService.get(patientId).then(result => {
+      if (current) {
+        setState({ ...result, patientId });
+        setError('');
+      }
+    }).catch(() => {
+      if (current) {
+        setState(null);
+        setError('Could not load check suggestions.');
+      }
+    });
+    return () => { current = false; };
+  }, [patientId, rows, canRead]);
+
+  return { state: state?.patientId === patientId ? state : null, update: (next) => setState({ ...next, patientId }), error };
+}
+
+function DailyRoutines({ patientId, today, rows, canRead, manager, onScheduledCheck, onRecorded }) {
+  const { state, update, error } = manager;
+  if (!canRead) return null;
+  const overnight = rows.find(row => row.managed_feed && !row.completed && !row.is_yesterday &&
+    (row.overnight_target_at || row.schedule_id === state?.settings?.overnight_schedule_id));
+  const linkedCheck = state?.suggestion && rows.find(row => row.row_kind === 'diaper_check' && !row.completed &&
+    row.schedule_id === state.suggestion.check_schedule_id &&
+    Date.parse(row.scheduled_time) === Date.parse(state.suggestion.check_scheduled_time));
   return (
-    <div className="schedule-calendar-details" onClick={event => event.stopPropagation()}>
-      <span>Calendar covered{assignment && ` · ${assignment}`}</span>
-      {onRecord && <button type="button" className="sb-btn ghost" onClick={onRecord}>Record actual care</button>}
-      {item.calendar_coverage?.can_reopen && (
-        <button type="button" className="sb-btn ghost" onClick={onReopen}>Reopen</button>
-      )}
-    </div>
+    <section className="schedule-routines" aria-label="Schedule manager">
+      <div className="schedule-routines-summary">
+        {overnight && (
+          <span>
+            <strong>Overnight start {overnight.effectiveAt?.toDateString() !== overnight.scheduledAt?.toDateString()
+              ? overnight.effectiveAt?.toLocaleDateString(undefined, { weekday: 'short' }) + ' ' : ''}{slotLabel(overnight.effectiveAt)}</strong>
+            {overnight.overnight_target_at && <span className={overnight.overnight_delayed ? 'schedule-routines-late' : ''}>
+              {' · '}Target {slotLabel(overnight.overnight_target_at)}
+              {overnight.overnight_delayed ? ' · Later than planned' : ''}
+            </span>}
+          </span>
+        )}
+        <Link to={`/care/configuration/patients/${patientId}/schedule-manager`}>Manage routines</Link>
+      </div>
+      {today && error && <p className="em-error" role="status">{error}</p>}
+      {today && state?.suggestion && (linkedCheck
+        ? <p>Check suggested after {state.suggestion.feed_name}.{' '}
+          <button className="cfg-ghost" disabled={!state.can_record} onClick={() => onScheduledCheck(linkedCheck)}>
+            Open {linkedCheck.name}
+          </button></p>
+        : <BathroomCheckCard state={state} patientId={patientId} onUpdate={(next) => { update(next); onRecorded(); }} />)}
+    </section>
   );
 }
 
-const EMPTY_SCHEDULE = { medications: [], nutrition: [], care_tasks: [] };
-
-function formatDateForApi(date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-const AdminV2Schedule = () => {
-  const { user } = useAuth();
-  const mayRecord = permission => user?.is_system_admin || user?.permissions?.includes(permission);
+const AdminV2Schedule = ({ category }) => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const scrollContainerRef = useRef(null);
-  const { 
-    patients, 
-    selectedPatient: contextPatient, 
+  const {
+    patients,
+    selectedPatient: contextPatient,
     selectPatient: setContextPatient,
-    loadingPatients 
+    loadingPatients
   } = useAdminPatient();
-  
-  // Use context patient as the source of truth
-  const selectedPatient = contextPatient;
+
   const [showPatientModal, setShowPatientModal] = useState(false);
-  
+
+  const requestedId = searchParams.get('patient');
+  const patient = requestedId && requestedId !== String(contextPatient?.id)
+    ? patients.find(person => String(person.id) === requestedId) ?? null
+    : contextPatient;
+
+  useEffect(() => {
+    if (loadingPatients) return;
+    if (requestedId && patient?.id !== contextPatient?.id) {
+      setContextPatient(patient);
+    } else if (!requestedId && contextPatient) {
+      const next = new URLSearchParams(searchParams);
+      next.set('patient', contextPatient.id);
+      setSearchParams(next, { replace: true });
+    }
+  }, [loadingPatients, requestedId, patient, contextPatient, setContextPatient, searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (!loadingPatients && !patient && patients.length > 0) setShowPatientModal(true);
+  }, [loadingPatients, patient, patients.length]);
+
+  const handleSelectPatient = (selected) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('patient', selected.id);
+    setSearchParams(next);
+    setContextPatient(selected);
+    setShowPatientModal(false);
+  };
+
+  return (
+    <AdminV2Layout>
+      <div className="admin-v2-page">
+        {patient ? (
+          <DailySchedule key={`${patient.id}-${category || 'all'}`} patient={patient} category={category} />
+        ) : (
+          <div className="cfg-nopatient">
+            <h2>Select a Patient</h2>
+            <p>Choose a patient to view their daily schedule</p>
+            <button type="button" className="em-submit" onClick={() => setShowPatientModal(true)}>
+              Select Patient
+            </button>
+          </div>
+        )}
+
+        {/* Patient Selection Modal */}
+        {showPatientModal && (
+          <PatientSelectorModal
+            patients={patients}
+            selectedPatient={contextPatient}
+            onSelectPatient={handleSelectPatient}
+            onClose={() => setShowPatientModal(false)}
+            loading={loadingPatients}
+          />
+        )}
+      </div>
+    </AdminV2Layout>
+  );
+};
+
+export function DailySchedule({ patient: selectedPatient, category, onChange, refreshKey, active = true }) {
+  const showMeds = !category || category === 'medications';
+  const showNutrition = !category || category === 'nutrition';
+  const showTasks = !category || category === 'care_tasks';
+  const { user, hasReadAccess } = useAuth();
+  const canMedicate = canRecordSchedule(user, 'medications');
+  const canPerformTask = canRecordSchedule(user, 'care_tasks');
+  const canLogNutrition = hasSchedulePermission(user, 'nutrition.create');
+  const canCompleteNutrition = canRecordSchedule(user, 'nutrition');
+
+  const scrollContainerRef = useRef(null);
+  const requestRef = useRef(null);
+  const refreshRef = useRef(null);
+  const scrolledDay = useRef(null);
+
   // Schedule date state
   const [selectedDate, setSelectedDate] = useState(new Date());
   
   // Mobile tab state (for showing one section at a time on mobile)
+  const [scheduleZone, setScheduleZone] = useState();
   const [mobileTab, setMobileTab] = useState('medications');
   
   // Schedule data state
-  const patientId = selectedPatient?.id;
-  const dateParam = formatDateForApi(selectedDate);
-  const viewKey = `${patientId}/${dateParam}`;
-  const [snapshot, setSnapshot] = useState(null);
-  const current = snapshot?.viewKey === viewKey ? snapshot : null;
-  const scheduleData = current?.data ?? EMPTY_SCHEDULE;
-  const loading = !!patientId && !current;
-  const refreshRef = useRef(null);
+  const [scheduleData, setScheduleData] = useState({
+    medications: [],
+    nutrition: [],
+    care_tasks: []
+  });
+  const canReadRoutines = active && showNutrition && hasReadAccess !== false
+    && hasSchedulePermission(user, 'nutrition.read');
+  const manager = useDailyRoutines(selectedPatient?.id, scheduleData.nutrition, canReadRoutines);
+  const [reminder, setReminder] = useState(null);
+  const [moveFeed, setMoveFeed] = useState(null);
+  const [fixedCheck, setFixedCheck] = useState(null);
+  const [trackedTask, setTrackedTask] = useState(null);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [completing, setCompleting] = useState({}); // Track items being completed
   
@@ -229,6 +372,16 @@ const AdminV2Schedule = () => {
     return `${year}-${month}-${day}T${hh}:${mm}`;
   };
 
+  // Format date for API (YYYY-MM-DD) in local time — using toISOString here would
+  // shift the date by one day in any timezone where the UTC offset has crossed midnight
+  // (e.g. an evening in the US would send tomorrow's date to the backend).
+  const formatDateForApi = (date) => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
   // Format date for display
   const formatDateDisplay = (date) => {
     return date.toLocaleDateString('en-US', { 
@@ -262,110 +415,134 @@ const AdminV2Schedule = () => {
     setSelectedDate(new Date());
   };
 
-  // Check URL params for patient ID or use context patient
+  // Fetch schedule when patient or date changes
   useEffect(() => {
-    const patientId = searchParams.get('patient');
-    if (patientId && patients.length > 0) {
-      const patient = patients.find(p => p.id === parseInt(patientId));
-      if (patient && patient.id !== contextPatient?.id) {
-        setContextPatient(patient);
-      }
-    } else if (!patientId && !contextPatient && patients.length > 0 && !loadingPatients) {
-      setShowPatientModal(true);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-way URL→context sync; adding contextPatient would re-run on selection change and revert it to the stale URL param
-  }, [searchParams, patients, loadingPatients]);
-
-  // Update URL when context patient changes
-  useEffect(() => {
-    if (contextPatient && searchParams.get('patient') !== String(contextPatient.id)) {
-      setSearchParams({ patient: contextPatient.id });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-way context→URL sync; runs only when the selection changes
-  }, [contextPatient]);
-
-  // One request at a time for the displayed patient/day. An explicit refresh
-  // after a mutation supersedes an earlier poll, even if its response was slow.
-  useEffect(() => {
-    if (!patientId) return;
-    let pending = null;
-    setSnapshot(null);
-    setError(null);
-
-    async function load(background = false) {
-      if (background && pending) return;
-      pending?.abort();
-      const controller = new AbortController();
-      pending = controller;
-      if (!background) setError(null);
-      try {
-        const tzOffset = -new Date(dateParam + 'T12:00:00').getTimezoneOffset();
-        const params = new URLSearchParams({ patient_id: patientId, target_date: dateParam, tz_offset_minutes: tzOffset });
-        const response = await fetch(`${config.apiUrl}/api/schedule/daily?${params}`, {
-          credentials: 'include', signal: controller.signal,
-        });
-        if (!response.ok) {
-          if (!controller.signal.aborted) {
-            const denied = [401, 403, 404].includes(response.status);
-            setSnapshot(previous => ({
-              viewKey, data: denied ? null : previous?.data, error: 'Failed to load schedule',
-            }));
-          }
-          return;
-        }
-        const data = await response.json();
-        if (!controller.signal.aborted) setSnapshot({
-          viewKey,
-          data: {
-            medications: (data.medications || []).map(withLocalTimes),
-            nutrition: (data.nutrition || []).map(withLocalTimes),
-            care_tasks: (data.care_tasks || []).map(withLocalTimes),
-          },
-        });
-      } catch {
-        if (!controller.signal.aborted) setSnapshot(previous => ({
-          viewKey, data: previous?.data, error: 'Error connecting to server',
-        }));
-      } finally {
-        if (pending === controller) pending = null;
-      }
-    }
-
-    const poll = () => {
-      if (!document.hidden && dateParam === formatDateForApi(new Date())) load(true);
+    if (!selectedPatient || !active) return;
+    setMoveFeed(null);
+    setReminder(null);
+    setFixedCheck(null);
+    setShowCompleteModal(false);
+    refreshRef.current = fetchSchedule;
+    fetchSchedule();
+    const refresh = () => {
+      if (!document.hidden && !requestRef.current && isToday(selectedDate)) fetchSchedule(true);
     };
-    refreshRef.current = load;
-    load();
-    const interval = setInterval(poll, 60000);
-    document.addEventListener('visibilitychange', poll);
+    const timer = window.setInterval(refresh, 60000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
     return () => {
-      clearInterval(interval);
-      document.removeEventListener('visibilitychange', poll);
-      pending?.abort();
+      requestRef.current?.abort();
+      requestRef.current = null;
       refreshRef.current = null;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
     };
-  }, [patientId, dateParam, viewKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload when the visible patient, day, category or external refresh changes
+  }, [selectedPatient, selectedDate, category, refreshKey, active]);
 
-  // Mutations can resolve after navigation. Refresh whichever day is active.
-  const fetchSchedule = () => refreshRef.current?.();
-
-  // Center the current hour once after arriving on today's schedule. Polls and
-  // charting refreshes keep the same view key and leave the scroll position alone.
-  const loadedView = current?.data ? viewKey : null;
+  // Scroll to current hour on load
   useEffect(() => {
-    if (loadedView && dateParam === formatDateForApi(new Date())) {
-      const hour = new Date().getHours();
-      const row = scrollContainerRef.current?.querySelector(`[data-hour="${hour}"]`);
-      row?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const dayKey = `${selectedPatient?.id}-${selectedDate.toDateString()}`;
+    if (active && scrollContainerRef.current && isToday(selectedDate) && scrolledDay.current !== dayKey) {
+      const currentHour = new Date().getHours();
+      const hourRow = scrollContainerRef.current.querySelector(`[data-hour="${currentHour}"]`);
+      if (hourRow) {
+        scrolledDay.current = dayKey;
+        hourRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
     }
-  }, [loadedView, dateParam]);
+  }, [scheduleData, selectedDate, selectedPatient?.id, active]);
 
-  const handleSelectPatient = (patient) => {
-    setContextPatient(patient);
-    setShowPatientModal(false);
+  const fetchSchedule = async (background = false) => {
+    if (!selectedPatient) return;
+    requestRef.current?.abort();
+    const request = new AbortController();
+    requestRef.current = request;
+
+    try {
+      if (!background) setLoading(true);
+      setError(null);
+
+      const dateParam = formatDateForApi(selectedDate);
+      // Pass user's TZ offset (minutes user-local is ahead of UTC). The backend
+      // uses this to compute the user-local day's UTC range so cron firings,
+      // completion logs, and PRN doses all bucket onto the right day.
+      const tzOffsetMinutes = -selectedDate.getTimezoneOffset();
+      const params = new URLSearchParams({
+        patient_id: selectedPatient.id, target_date: dateParam,
+        tz_offset_minutes: tzOffsetMinutes,
+      });
+      // A managed feed from yesterday can move into today's nutrition grid.
+      // Medication grace rows are included independently by the daily endpoint.
+      if (showNutrition) params.set('include_prior_day', 'true');
+      if (category) params.set('category', category);
+      const response = await fetch(
+        `${config.apiUrl}/api/schedule/daily?${params}`,
+        { credentials: 'include', signal: request.signal }
+      );
+
+      if (response.ok) {
+        const data = await response.json();
+        if (request.signal.aborted) return;
+        const nutrition = (showNutrition ? data.nutrition || [] : []).map(withLocalTimes).filter(row =>
+          !row.is_yesterday || (row.managed_feed && !row.remind_at && row.effectiveAt?.toDateString() === selectedDate.toDateString()));
+        setScheduleZone(data.timezone);
+        setScheduleData({
+          medications: (showMeds ? data.medications || [] : []).filter(row => !row.is_yesterday || row.in_grace).map(withLocalTimes),
+          nutrition,
+          care_tasks: (showTasks ? data.care_tasks || [] : []).filter(row => !row.is_yesterday).map(withLocalTimes),
+        });
+      } else if (!request.signal.aborted) {
+        if (!background || [401, 403, 404].includes(response.status)) {
+          setScheduleData({ medications: [], nutrition: [], care_tasks: [] });
+        }
+        setError('Failed to load schedule');
+      }
+    } catch (err) {
+      if (!request.signal.aborted) {
+        if (!background) setScheduleData({ medications: [], nutrition: [], care_tasks: [] });
+        setError('Error connecting to server');
+        console.error('Error fetching schedule:', err);
+      }
+    } finally {
+      if (requestRef.current === request) {
+        requestRef.current = null;
+        setLoading(false);
+      }
+    }
+  };
+
+  const onTaskRecorded = (result) => {
+    if (result?.requires_nutrition_tracking && result.care_task && hasSchedulePermission(user, 'nutrition.create')) setTrackedTask(result);
+  };
+
+  const refreshAfterWrite = () => {
+    onChange?.();
+    return refreshRef.current?.(true);
   };
 
   // Open completion modal for a single item
+  const openReminder = (type, item) => {
+    const categories = { medication: 'medications', nutrition: 'nutrition', 'care-task': 'care_tasks' };
+    setShowCompleteModal(false);
+    setFixedCheck(null);
+    setReminder({ category: categories[type], item });
+  };
+
+  const reminderSaved = (displayDate) => {
+    setReminder(null);
+    // The day requested by /daily is the profile's calendar day. The caregiver
+    // may have entered a time on another date in their device's timezone.
+    const day = displayDate && new Intl.DateTimeFormat('sv-SE', {
+      timeZone: scheduleZone, month: '2-digit', day: '2-digit', year: 'numeric',
+    }).format(displayDate);
+    if (day && day !== formatDateForApi(selectedDate)) {
+      onChange?.();
+      setSelectedDate(new Date(day + 'T12:00:00'));
+    } else refreshAfterWrite();
+  };
+
   const openCompleteModal = (type, item) => {
     if (item.completed && item.status !== 'covered') return;
     
@@ -404,7 +581,7 @@ const AdminV2Schedule = () => {
                   type === 'nutrition' ? nutritionByHour[hour] :
                   careTasksByHour[hour];
     
-    const incompleteItems = items?.filter(i => !i.completed) || [];
+    const incompleteItems = items?.filter(i => !i.completed && !i.skipped && i.row_kind !== 'diaper_check' && i.row_kind !== 'flush') || [];
     if (incompleteItems.length === 0) return;
     
     setCompleteModalData({
@@ -443,7 +620,7 @@ const AdminV2Schedule = () => {
   };
 
   // Submit completion from modal
-  const handleSubmitCompletion = async () => {
+  const handleSubmitCompletion = async (skip = false) => {
     const { type, items, isBulk } = completeModalData;
     
     // Create completion key for loading state
@@ -460,7 +637,7 @@ const AdminV2Schedule = () => {
       ? localDateTimeToUTC(completeFormData.completed_at)
       : null;
     const itemIsOffWindow = (item) => {
-      const { status } = checkAdministrationWindow(item.scheduled_time, completedAtUtc);
+      const { status } = checkAdministrationWindow(item.original_due_at ?? item.effective_time ?? item.scheduled_time, completedAtUtc);
       return status === 'early' || status === 'late';
     };
 
@@ -507,7 +684,7 @@ const AdminV2Schedule = () => {
           setShowCompleteModal(false);
           // Reload the persisted rows: bulk requests can partially fail, and
           // completed rows need their actual time and log id for Undo.
-          await fetchSchedule();
+          await refreshAfterWrite();
           const completedCount = (result[key] || []).filter(i => i.success).length;
           if (!result.success || completedCount < items.length) {
             alert(result.error || 'Some items could not be recorded. Review the schedule for items still incomplete.');
@@ -528,12 +705,13 @@ const AdminV2Schedule = () => {
             scheduled_time: item.scheduled_time,
             patient_id: selectedPatient.id,
             user_id: user?.id || null,
-            notes: completeFormData.notes || null,
+            notes: completeFormData.notes || (skip ? 'Skipped' : null),
+            ...(type === 'care-task' && skip && { skipped: true }),
             completed_at: localDateTimeToUTC(completeFormData.completed_at),
-            early_override: itemIsOffWindow(item),
+            early_override: !skip && itemIsOffWindow(item),
             // Include type-specific data
             ...(type === 'medication' && {
-              dose_amount: completeFormData.dose_amount,
+              dose_amount: skip ? 0 : completeFormData.dose_amount,
               dose_unit: completeFormData.dose_unit
             }),
             ...(type === 'nutrition' && {
@@ -550,9 +728,10 @@ const AdminV2Schedule = () => {
           const result = await response.json();
           if (result.success) {
             setShowCompleteModal(false);
+            onTaskRecorded(result);
             // Include the actual completion time, Undo log id, and any
             // post-feed flush queued by the server in the refreshed schedule.
-            await fetchSchedule();
+            await refreshAfterWrite();
           } else {
             alert(result.error || 'Failed to record completion.');
           }
@@ -580,7 +759,7 @@ const AdminV2Schedule = () => {
         { method: 'POST' }
       );
       if (!response.ok) throw new Error('Could not reopen this occurrence.');
-      await fetchSchedule();
+      await refreshAfterWrite();
     } catch (err) {
       setError(err.message);
     }
@@ -620,7 +799,7 @@ const AdminV2Schedule = () => {
         });
       }
       setFlushModal((m) => ({ ...m, open: false, busy: false }));
-      fetchSchedule();
+      refreshAfterWrite();
     } catch (err) {
       setFlushModal((m) => ({ ...m, busy: false, error: err.message }));
     }
@@ -652,7 +831,7 @@ const AdminV2Schedule = () => {
         { method: 'DELETE', credentials: 'include' }
       );
       if (response.ok) {
-        await fetchSchedule();
+        await refreshAfterWrite();
       } else {
         const data = await response.json().catch(() => ({}));
         alert(data.detail || 'Failed to undo');
@@ -789,9 +968,14 @@ const AdminV2Schedule = () => {
       byHour[h] = [];
     }
     items.forEach(item => {
-      if (byHour[item.hour] !== undefined) {
-        byHour[item.hour].push(item);
-      }
+      // A delayed overnight run stays at the end of its original care evening.
+      // It is also actionable on the following day's grid at its effective hour.
+      const dayDifference = item.managed_feed && !item.remind_at && item.effectiveAt
+        ? Math.max(0, Math.round((new Date(item.effectiveAt).setHours(0, 0, 0, 0) -
+          new Date(selectedDate).setHours(0, 0, 0, 0)) / 86400000))
+        : 0;
+      const key = item.hour + 24 * dayDifference;
+      (byHour[key] ??= []).push(item);
     });
     Object.values(byHour).forEach(group => {
       group.sort((a, b) => {
@@ -807,14 +991,21 @@ const AdminV2Schedule = () => {
   // 4 PM dose next to today's 4 PM dose reads as a duplicate that is wrongly
   // overdue. Oldest first.
   const graceMeds = scheduleData.medications
-    .filter(m => m.in_grace)
+    .filter(m => m.in_grace && !m.remind_at)
     .sort((a, b) => new Date(a.scheduled_time) - new Date(b.scheduled_time));
-  const medicationsByHour = getItemsByHour(scheduleData.medications.filter(m => !m.in_grace));
+  const medicationsByHour = getItemsByHour(scheduleData.medications.filter(m => !m.in_grace || m.remind_at));
   const nutritionByHour = getItemsByHour(scheduleData.nutrition);
   const careTasksByHour = getItemsByHour(scheduleData.care_tasks);
 
+  const displayedHours = Object.keys(nutritionByHour).map(Number).sort((a, b) => a - b);
+
   // Format hour for display
   const formatHour = (hour) => {
+    if (hour >= 24) {
+      const day = new Date(selectedDate);
+      day.setHours(hour, 0, 0, 0);
+      return `${day.toLocaleDateString(undefined, { weekday: 'short' })} ${formatHour(hour % 24)}`;
+    }
     if (hour === 0) return '12 AM';
     if (hour < 12) return `${hour} AM`;
     if (hour === 12) return '12 PM';
@@ -834,12 +1025,14 @@ const AdminV2Schedule = () => {
   // Count totals for summary. These are scheduled-adherence ratios, so PRN /
   // ad-hoc entries (is_prn) are excluded — they still render on the timeline,
   // but they're extra care, not part of "X of Y scheduled items done".
-  const totalMeds = scheduleData.medications.filter(m => !m.is_prn && !m.in_grace).length;
-  const completedMeds = scheduleData.medications.filter(m => !m.is_prn && !m.in_grace && m.completed).length;
-  const totalNutrition = scheduleData.nutrition.filter(n => !n.is_prn).length;
-  const completedNutrition = scheduleData.nutrition.filter(n => !n.is_prn && n.completed).length;
+  const totalMeds = scheduleData.medications.filter(m => !m.is_prn && (!m.in_grace || m.remind_at)).length;
+  const completedMeds = scheduleData.medications.filter(m => !m.is_prn && (!m.in_grace || m.remind_at) && m.completed).length;
+  const totalNutrition = scheduleData.nutrition.filter(n => !n.is_prn && !n.is_yesterday).length;
+  const completedNutrition = scheduleData.nutrition.filter(n => !n.is_prn && !n.is_yesterday && n.completed).length;
+  const coveredNutrition = scheduleData.nutrition.filter(n => !n.is_yesterday && n.status === 'covered').length;
   const totalTasks = scheduleData.care_tasks.filter(t => !t.is_prn).length;
   const completedTasks = scheduleData.care_tasks.filter(t => !t.is_prn && t.completed).length;
+  const coveredTasks = scheduleData.care_tasks.filter(t => t.status === 'covered').length;
 
   // One medication row. Shared by the Overdue band and the hour rows.
   const renderMedRow = (med, idx) => {
@@ -847,21 +1040,21 @@ const AdminV2Schedule = () => {
     const rowId = med.schedule_id ?? `prn-${med.log_id}`;
     const itemKey = `medication-${rowId}-${med.scheduled_time}`;
     const isPrn = !!med.is_prn;
+    const canComplete = canMedicate && !med.completed && !isPrn && !med.skipped;
     return (
       <React.Fragment key={`med-${rowId}-${idx}`}>
         {idx > 0 && <div className="admin-v2-schedule-divider" />}
         <div
-          className={`admin-v2-schedule-item ${med.completed ? 'completed' : 'clickable'} ${completing[itemKey] ? 'completing' : ''}`}
-          onClick={(e) => { e.stopPropagation(); if (!med.completed) handleCompleteItem('medication', med); }}
-          role="button"
-          tabIndex={med.completed || isPrn ? -1 : 0}
+          className={`admin-v2-schedule-item ${med.completed ? 'completed' : canComplete ? 'clickable' : ''} ${completing[itemKey] ? 'completing' : ''}`}
+          onClick={(e) => { e.stopPropagation(); if (canComplete) handleCompleteItem('medication', med); }}
+          role={canComplete ? 'button' : undefined}
+          tabIndex={canComplete ? 0 : undefined}
           title={isPrn ? 'PRN dose — administered ad-hoc' : undefined}
         >
           <div className="admin-v2-schedule-item-header">
-            <ScheduleItemTime item={med} />
-            <span className="admin-v2-schedule-item-name">{med.name}</span>
+            <ScheduleItemHeading item={med} />
             <CalendarItemDetails item={med} />
-            {med.in_grace && (
+            {med.in_grace && !med.remind_at && med.reminder_state !== 'missed' && (
               <span className="admin-v2-badge admin-v2-badge-overdue" title={graceTitle(med)}>
                 {overdueLabel(med)}
               </span>
@@ -876,7 +1069,8 @@ const AdminV2Schedule = () => {
                 {med.dose_amount} {med.dose_unit}
               </span>
             )}
-            {med.completed && med.log_id ? (
+            {med.skipped && <span className="admin-v2-badge">Skipped</span>}
+            {canMedicate && med.completed && med.log_id ? (
               <button
                 type="button"
                 className="admin-v2-schedule-item-undo"
@@ -898,12 +1092,9 @@ const AdminV2Schedule = () => {
   };
 
   return (
-    <AdminV2Layout>
-      <div className="admin-v2-page">
-        {selectedPatient ? (
-          <>
-            {(error || current?.error) && (
-              <div className="em-error" role="alert" style={{ marginBottom: '1rem' }}>{error || current.error}</div>
+    <div className={category ? 'daily-schedule scoped-schedule' : 'daily-schedule'}>
+            {error && (
+              <div className="em-error" role="alert" style={{ marginBottom: '1rem' }}>{error}</div>
             )}
 
             {/* Date Navigation */}
@@ -944,8 +1135,12 @@ const AdminV2Schedule = () => {
 
               <input
                 type="date"
+                aria-label="Schedule date"
                 value={formatDateForApi(selectedDate)}
-                onChange={(e) => setSelectedDate(new Date(e.target.value + 'T00:00:00'))}
+                onChange={(e) => {
+                  const day = new Date(e.target.value + 'T00:00:00');
+                  if (!Number.isNaN(day.getTime())) setSelectedDate(day);
+                }}
                 className="admin-v2-date-picker"
               />
 
@@ -960,8 +1155,12 @@ const AdminV2Schedule = () => {
               </button>
             </div>
 
+            <DailyRoutines key={selectedPatient.id} patientId={selectedPatient.id}
+              today={isToday(selectedDate)} rows={scheduleData.nutrition}
+              canRead={canReadRoutines} manager={manager} onScheduledCheck={setFixedCheck} onRecorded={refreshAfterWrite} />
+
             {/* Summary Stats - on mobile: compact cards side-by-side, act as tab selector (no separate tab bar) */}
-            <div className="admin-v2-summary-stats admin-v2-schedule-stats" style={{ marginBottom: '1.5rem' }}>
+            {!category && <div className="admin-v2-summary-stats admin-v2-schedule-stats" style={{ marginBottom: '1.5rem' }}>
               <div className="admin-v2-schedule-stats-spacer" />
               <button
                 type="button"
@@ -988,7 +1187,7 @@ const AdminV2Schedule = () => {
                 </div>
                 <div className="admin-v2-stat-info">
                   <h4>{completedNutrition}/{totalNutrition}</h4>
-                  <p>Nutrition</p>
+                  <p>Nutrition{coveredNutrition > 0 && ` · ${coveredNutrition} covered`}</p>
                 </div>
               </button>
               <button
@@ -1002,13 +1201,14 @@ const AdminV2Schedule = () => {
                 </div>
                 <div className="admin-v2-stat-info">
                   <h4>{completedTasks}/{totalTasks}</h4>
-                  <p>Care Tasks</p>
+                  <p>Care Tasks{coveredTasks > 0 && ` · ${coveredTasks} covered`}</p>
                 </div>
               </button>
-            </div>
+            </div>}
 
             {/* Schedule Grid - which column(s) show is controlled by mobileTab (cards above are the selector) */}
-            <div className={`admin-v2-schedule-container mobile-tab-${mobileTab}`}>
+            <div className={`admin-v2-schedule-container mobile-tab-${category === 'care_tasks' ? 'tasks' : category || mobileTab}`}
+              onKeyDown={activateGridRow}>
               {loading ? (
                 <div className="admin-v2-loading">Loading schedule...</div>
               ) : (
@@ -1016,26 +1216,29 @@ const AdminV2Schedule = () => {
                   {/* Column Headers - long labels for desktop, short for mobile */}
                   <div className="admin-v2-schedule-header">
                     <div className="admin-v2-schedule-time-col">Time</div>
-                    <div className="admin-v2-schedule-col medications">
+                    {showMeds && <div className="admin-v2-schedule-col medications">
                       <MedicationsIcon size={16} />
                       <span className="admin-v2-schedule-col-long">Medications</span>
                       <span className="admin-v2-schedule-col-short">Meds</span>
-                    </div>
-                    <div className="admin-v2-schedule-col nutrition">
+                      {category && <span aria-label="Completed of scheduled">{completedMeds}/{totalMeds}</span>}
+                    </div>}
+                    {showNutrition && <div className="admin-v2-schedule-col nutrition">
                       <NutritionIcon size={16} />
                       <span className="admin-v2-schedule-col-long">Nutrition</span>
                       <span className="admin-v2-schedule-col-short">Nutrition</span>
-                    </div>
-                    <div className="admin-v2-schedule-col tasks">
+                      {category && <span aria-label="Completed of scheduled">{completedNutrition}/{totalNutrition}{coveredNutrition > 0 && ` · ${coveredNutrition} covered`}</span>}
+                    </div>}
+                    {showTasks && <div className="admin-v2-schedule-col tasks">
                       <TasksIcon size={16} />
                       <span className="admin-v2-schedule-col-long">Care Tasks</span>
                       <span className="admin-v2-schedule-col-short">Tasks</span>
-                    </div>
+                      {category && <span aria-label="Completed of scheduled">{completedTasks}/{totalTasks}{coveredTasks > 0 && ` · ${coveredTasks} covered`}</span>}
+                    </div>}
                   </div>
 
                   {/* Scrollable Hour Rows */}
                   <div className="admin-v2-schedule-body" ref={scrollContainerRef}>
-                    {graceMeds.length > 0 && (
+                    {showMeds && graceMeds.length > 0 && (
                       <div className="admin-v2-schedule-row has-items overdue-band" data-band="overdue">
                         <div className="admin-v2-schedule-time-col">
                           <span className="admin-v2-hour-label">Overdue</span>
@@ -1045,11 +1248,11 @@ const AdminV2Schedule = () => {
                             {graceMeds.map(renderMedRow)}
                           </div>
                         </div>
-                        <div className="admin-v2-schedule-col nutrition" />
-                        <div className="admin-v2-schedule-col tasks" />
+                        {showNutrition && <div className="admin-v2-schedule-col nutrition" />}
+                        {showTasks && <div className="admin-v2-schedule-col tasks" />}
                       </div>
                     )}
-                    {[...Array(24)].map((_, hour) => (
+                    {displayedHours.map(hour => (
                       <div 
                         key={hour} 
                         className={`admin-v2-schedule-row ${hour === currentHour ? 'current-hour' : ''} ${hasItemsInHour(hour) ? 'has-items' : ''}`}
@@ -1061,16 +1264,16 @@ const AdminV2Schedule = () => {
                         </div>
 
                         {/* Medications Column */}
-                        <div
-                          className="admin-v2-schedule-col medications admin-v2-schedule-col-clickable"
-                          onClick={() => openPrnModal('medication', hour)}
-                          role="button"
-                          tabIndex={0}
-                          title="Log PRN medication"
+                        {showMeds && <div
+                          className={`admin-v2-schedule-col medications ${canMedicate ? 'admin-v2-schedule-col-clickable' : ''}`}
+                          onClick={canMedicate ? () => openPrnModal('medication', hour) : undefined}
+                          role={canMedicate ? 'button' : undefined}
+                          tabIndex={canMedicate ? 0 : undefined}
+                          title={canMedicate ? 'Log PRN medication' : undefined}
                         >
                           {medicationsByHour[hour]?.length > 0 && (
                             <div className="admin-v2-schedule-group medication">
-                              {medicationsByHour[hour].some(m => !m.completed) && (
+                              {canMedicate && medicationsByHour[hour].some(m => !m.completed) && (
                                 <button
                                   className="admin-v2-schedule-complete-all"
                                   onClick={(e) => { e.stopPropagation(); handleCompleteHour(hour, 'medication'); }}
@@ -1085,29 +1288,29 @@ const AdminV2Schedule = () => {
                                   but when items fill the cell there's no white space to hit
                                   on touch devices. */}
                               <div className="admin-v2-schedule-divider" />
-                              <button
+                              {canMedicate && <button
                                 type="button"
                                 className="admin-v2-schedule-prn-add"
                                 onClick={(e) => { e.stopPropagation(); openPrnModal('medication', hour); }}
                                 title="Log PRN medication"
                               >
                                 + PRN
-                              </button>
+                              </button>}
                             </div>
                           )}
-                        </div>
+                        </div>}
 
                         {/* Nutrition Column */}
-                        <div
-                          className="admin-v2-schedule-col nutrition admin-v2-schedule-col-clickable"
-                          onClick={() => openPrnModal('nutrition', hour)}
-                          role="button"
-                          tabIndex={0}
-                          title="Log intake or output"
+                        {showNutrition && <div
+                          className={`admin-v2-schedule-col nutrition ${canLogNutrition ? 'admin-v2-schedule-col-clickable' : ''}`}
+                          onClick={canLogNutrition ? () => openPrnModal('nutrition', hour) : undefined}
+                          role={canLogNutrition ? 'button' : undefined}
+                          tabIndex={canLogNutrition ? 0 : undefined}
+                          title={canLogNutrition ? 'Log intake or output' : undefined}
                         >
                           {nutritionByHour[hour]?.length > 0 && (
                             <div className="admin-v2-schedule-group nutrition">
-                              {nutritionByHour[hour].some(n => !n.completed) && (
+                              {canCompleteNutrition && nutritionByHour[hour].some(n => !n.completed && !n.skipped && n.row_kind !== 'diaper_check' && n.row_kind !== 'flush') && (
                                 <button
                                   className="admin-v2-schedule-complete-all"
                                   onClick={(e) => { e.stopPropagation(); handleCompleteHour(hour, 'nutrition'); }}
@@ -1128,7 +1331,10 @@ const AdminV2Schedule = () => {
                                 const isPrn = !!item.is_prn;
                                 const isOutput = item.intake_type === 'output';
                                 const isSkipped = !!item.skipped;
-                                const isActionable = !item.completed && !isPrn && !isSkipped;
+                                const isActionable = !item.completed && !isPrn && !isSkipped &&
+                                  (item.row_kind === 'diaper_check'
+                                    ? (canLogNutrition && (manager.state?.can_record ?? true))
+                                    : canCompleteNutrition);
                                 return (
                                   <React.Fragment key={`nutr-${rowId}-${idx}`}>
                                     {idx > 0 && <div className="admin-v2-schedule-divider" />}
@@ -1138,19 +1344,22 @@ const AdminV2Schedule = () => {
                                         e.stopPropagation();
                                         if (!isActionable) return;
                                         if (isFlush) openFlushModal(item);
+                                        else if (item.row_kind === 'diaper_check') setFixedCheck(item);
                                         else handleCompleteItem('nutrition', item);
                                       }}
                                       role={isActionable ? 'button' : undefined}
-                                      tabIndex={isActionable ? 0 : -1}
+                                      tabIndex={isActionable ? 0 : undefined}
                                       title={isPrn ? (isOutput ? 'Output logged ad-hoc' : 'Intake logged ad-hoc')
                                         : isFlush ? 'Post-feed flush — run or skip'
                                           : undefined}
                                     >
                                       <div className="admin-v2-schedule-item-header">
-                                        <ScheduleItemTime item={item} />
-                                        <span className="admin-v2-schedule-item-name">{item.name}</span>
+                                        <ScheduleItemHeading item={item} />
                                         <CalendarItemDetails item={item} onReopen={() => reopenCoverage(item)}
-                                          onRecord={mayRecord('nutrition.create') ? () => openCompleteModal('nutrition', item) : undefined} />
+                                          onRecord={canCompleteNutrition ? () => openCompleteModal('nutrition', item) : undefined} />
+                                        {item.managed_feed && !item.completed && !item.remind_at && item.effectiveAt?.getTime() !== item.scheduledAt?.getTime() && item.timing_reason && (
+                                          <span className="schedule-timing-reason">Usually {slotLabel(item.scheduledAt)} · {item.timing_reason}</span>
+                                        )}
                                         {isPrn && (
                                           <span
                                             className={`admin-v2-badge admin-v2-badge-prn admin-v2-badge-prn-${isOutput ? 'out' : 'in'}`}
@@ -1203,7 +1412,16 @@ const AdminV2Schedule = () => {
                                             )}
                                           </span>
                                         )}
-                                        {item.completed && item.log_id ? (
+                                        {item.check_outcome && <span className="admin-v2-schedule-item-dose">
+                                          {item.check_outcome === 'dry' ? 'Checked dry' : 'Diaper changed'}
+                                        </span>}
+                                        {item.managed_feed && !item.completed && manager.state?.can_manage && (
+                                          <button type="button" className="schedule-move-feed" onClick={(event) => {
+                                            event.stopPropagation();
+                                            setMoveFeed(item);
+                                          }}>Move this feed</button>
+                                        )}
+                                        {canCompleteNutrition && item.completed && item.log_id ? (
                                           <button
                                             type="button"
                                             className="admin-v2-schedule-item-undo"
@@ -1225,29 +1443,29 @@ const AdminV2Schedule = () => {
                               })}
                               {/* Explicit PRN tap target — mirrors the meds column. */}
                               <div className="admin-v2-schedule-divider" />
-                              <button
+                              {canLogNutrition && <button
                                 type="button"
                                 className="admin-v2-schedule-prn-add"
                                 onClick={(e) => { e.stopPropagation(); openPrnModal('nutrition', hour); }}
                                 title="Log PRN intake or output"
                               >
                                 + PRN
-                              </button>
+                              </button>}
                             </div>
                           )}
-                        </div>
+                        </div>}
 
                         {/* Care Tasks Column */}
-                        <div
-                          className="admin-v2-schedule-col tasks admin-v2-schedule-col-clickable"
-                          onClick={() => openPrnModal('care-task', hour)}
-                          role="button"
-                          tabIndex={0}
-                          title="Log ad-hoc care task"
+                        {showTasks && <div
+                          className={`admin-v2-schedule-col tasks ${canPerformTask ? 'admin-v2-schedule-col-clickable' : ''}`}
+                          onClick={canPerformTask ? () => openPrnModal('care-task', hour) : undefined}
+                          role={canPerformTask ? 'button' : undefined}
+                          tabIndex={canPerformTask ? 0 : undefined}
+                          title={canPerformTask ? 'Log ad-hoc care task' : undefined}
                         >
                           {careTasksByHour[hour]?.length > 0 && (
                             <div className="admin-v2-schedule-group care-task">
-                              {careTasksByHour[hour].some(t => !t.completed) && (
+                              {canPerformTask && careTasksByHour[hour].some(t => !t.completed) && (
                                 <button
                                   className="admin-v2-schedule-complete-all"
                                   onClick={(e) => { e.stopPropagation(); handleCompleteHour(hour, 'care-task'); }}
@@ -1262,6 +1480,7 @@ const AdminV2Schedule = () => {
                                 const rowId = task.schedule_id ?? `prn-${task.log_id}`;
                                 const itemKey = `care-task-${rowId}-${task.scheduled_time}`;
                                 const isPrn = !!task.is_prn;
+                                const canComplete = canPerformTask && !task.completed && !isPrn && task.status !== 'skipped';
                                 return (
                                   <React.Fragment key={`task-${rowId}-${idx}`}>
                                     {idx > 0 && (
@@ -1274,18 +1493,17 @@ const AdminV2Schedule = () => {
                                       />
                                     )}
                                     <div
-                                      className={`admin-v2-schedule-item ${task.completed ? 'completed' : 'clickable'} ${completing[itemKey] ? 'completing' : ''}`}
-                                      onClick={(e) => { e.stopPropagation(); if (!task.completed) handleCompleteItem('care-task', task); }}
-                                      role={task.completed ? undefined : 'button'}
-                                      tabIndex={task.completed || isPrn ? -1 : 0}
+                                      className={`admin-v2-schedule-item ${task.completed ? 'completed' : canComplete ? 'clickable' : ''} ${completing[itemKey] ? 'completing' : ''}`}
+                                      onClick={(e) => { e.stopPropagation(); if (canComplete) handleCompleteItem('care-task', task); }}
+                                      role={canComplete ? 'button' : undefined}
+                                      tabIndex={canComplete ? 0 : undefined}
                                       title={isPrn ? 'PRN care task — completed ad-hoc' : undefined}
                                       style={task.category_color ? { borderLeft: `3px solid ${task.category_color}` } : {}}
                                     >
                                       <div className="admin-v2-schedule-item-header">
-                                        <ScheduleItemTime item={task} />
-                                        <span className="admin-v2-schedule-item-name">{task.name}</span>
+                                        <ScheduleItemHeading item={task} />
                                         <CalendarItemDetails item={task} onReopen={() => reopenCoverage(task)}
-                                          onRecord={mayRecord('care_tasks.perform') ? () => openCompleteModal('care-task', task) : undefined} />
+                                          onRecord={canPerformTask ? () => openCompleteModal('care-task', task) : undefined} />
                                         {isPrn && (
                                           <span className="admin-v2-badge admin-v2-badge-prn" title="As-needed care task">
                                             PRN
@@ -1299,7 +1517,8 @@ const AdminV2Schedule = () => {
                                             {task.category_name}
                                           </span>
                                         )}
-                                        {task.completed && task.log_id ? (
+                                        {task.status === 'skipped' && <span className="admin-v2-badge">Skipped</span>}
+                                        {canPerformTask && task.completed && task.log_id ? (
                                           <button
                                             type="button"
                                             className="admin-v2-schedule-item-undo"
@@ -1321,44 +1540,35 @@ const AdminV2Schedule = () => {
                               })}
                               {/* Explicit PRN tap target — mirrors meds/nutrition columns. */}
                               <div className="admin-v2-schedule-divider" />
-                              <button
+                              {canPerformTask && <button
                                 type="button"
                                 className="admin-v2-schedule-prn-add"
                                 onClick={(e) => { e.stopPropagation(); openPrnModal('care-task', hour); }}
                                 title="Log ad-hoc care task"
                               >
                                 + PRN
-                              </button>
+                              </button>}
                             </div>
                           )}
-                        </div>
+                        </div>}
                       </div>
                     ))}
                   </div>
                 </>
               )}
             </div>
-          </>
-        ) : (
-          <div className="cfg-nopatient">
-            <h2>Select a Patient</h2>
-            <p>Choose a patient to view their daily schedule</p>
-            <button type="button" className="em-submit" onClick={() => setShowPatientModal(true)}>
-              Select Patient
-            </button>
-          </div>
+        {trackedTask && (
+          <IntakeSheet open patient={selectedPatient}
+            careTaskLogId={trackedTask.log_id ?? trackedTask.id} careTaskName={trackedTask.care_task.name}
+            onClose={() => setTrackedTask(null)} onSaved={refreshAfterWrite} />
         )}
-
-        {/* Patient Selection Modal */}
-        {showPatientModal && (
-          <PatientSelectorModal
-            patients={patients}
-            selectedPatient={selectedPatient}
-            onSelectPatient={handleSelectPatient}
-            onClose={() => setShowPatientModal(false)}
-            loading={loadingPatients}
-          />
-        )}
+        {moveFeed && <MoveFeedDialog item={moveFeed} patientId={selectedPatient.id}
+          onClose={() => setMoveFeed(null)} onSaved={() => { setMoveFeed(null); refreshAfterWrite(); }} />}
+        {reminder && <OccurrenceReminderDialog item={reminder.item} category={reminder.category}
+          patientId={selectedPatient.id} onClose={() => setReminder(null)} onSaved={reminderSaved} />}
+        {fixedCheck && <FixedCheckDialog item={fixedCheck} patientId={selectedPatient.id}
+          onRemind={() => openReminder('nutrition', fixedCheck)}
+          onClose={() => setFixedCheck(null)} onSaved={() => { setFixedCheck(null); refreshAfterWrite(); }} />}
 
         {/* Completion Confirmation Dialog */}
         <EntityModal
@@ -1374,14 +1584,23 @@ const AdminV2Schedule = () => {
                 <div key={idx} className="sch-summary-row">
                   <span className="sch-summary-name">{item.name}</span>
                   <span className="sch-summary-when">
-                    Scheduled {String(item.hour).padStart(2, '0')}:{String(item.minute).padStart(2, '0')}
+                    Scheduled {reminderDateLabel(item.original_due_at ?? item.scheduled_time) || slotLabel(item.scheduledAt)}
                   </span>
                 </div>
               ))}
             </div>
 
-            <EmField label="Completed At" required htmlFor="sch-completed-at"
-                     hint="Adjust if completed at a different time">
+            {!completeModalData.isBulk && completeModalData.items[0]?.can_remind_later && (
+              <div><button type="button" className="em-cancel"
+                onClick={() => openReminder(completeModalData.type, completeModalData.items[0])}>
+                {completeModalData.items[0].remind_at ? 'Adjust reminder' : 'Remind me later'}
+              </button></div>
+            )}
+            <EmField label={completeModalData.items.some(item => item.managed_feed) ? 'Started at' : 'Completed At'}
+                     required htmlFor="sch-completed-at"
+                     hint={completeModalData.items.some(item => item.managed_feed)
+                       ? 'Use the actual start time to update the remaining feeds.'
+                       : 'Adjust if completed at a different time'}>
               <input
                 id="sch-completed-at"
                 className="em-input"
@@ -1453,7 +1672,7 @@ const AdminV2Schedule = () => {
                 : null;
               const checks = completeModalData.items.map(item => ({
                 item,
-                check: checkAdministrationWindow(item.scheduled_time, completedAtUtc),
+                check: checkAdministrationWindow(item.original_due_at ?? item.effective_time ?? item.scheduled_time, completedAtUtc),
               }));
               const earlyItems = checks.filter(({ check }) => check.status === 'early');
               const lateItems = checks.filter(({ check }) => check.status === 'late');
@@ -1503,12 +1722,16 @@ const AdminV2Schedule = () => {
               <button type="button" className="em-cancel" onClick={() => setShowCompleteModal(false)}>
                 Cancel
               </button>
+              {!completeModalData.isBulk && completeModalData.type !== 'nutrition' && (
+                <button type="button" className="em-cancel" disabled={Object.values(completing).some(Boolean)}
+                  onClick={() => handleSubmitCompletion(true)}>Skip</button>
+              )}
               {(() => {
                 const completedAtUtc = completeFormData.completed_at
                   ? localDateTimeToUTC(completeFormData.completed_at)
                   : null;
                 const statuses = completeModalData.items.map(
-                  item => checkAdministrationWindow(item.scheduled_time, completedAtUtc).status
+                  item => checkAdministrationWindow(item.original_due_at ?? item.effective_time ?? item.scheduled_time, completedAtUtc).status
                 );
                 const hasEarly = statuses.some(s => s === 'early');
                 const hasLate = statuses.some(s => s === 'late');
@@ -1530,7 +1753,7 @@ const AdminV2Schedule = () => {
                   <button
                     type="button"
                     className={`em-submit${isOffWindow ? ' warn' : ''}`}
-                    onClick={handleSubmitCompletion}
+                    onClick={() => handleSubmitCompletion()}
                     disabled={saving || nutritionInvalid}
                   >
                     {label}
@@ -1646,21 +1869,21 @@ const AdminV2Schedule = () => {
         <IntakeSheet
           open={showPrnIntakeModal}
           onClose={() => setShowPrnIntakeModal(false)}
-          onSaved={fetchSchedule}
+          onSaved={refreshAfterWrite}
           patient={selectedPatient}
           defaultDateTime={prnNutritionDefaultDt}
         />
         <OutputSheet
           open={showPrnOutputModal}
           onClose={() => setShowPrnOutputModal(false)}
-          onSaved={fetchSchedule}
+          onSaved={refreshAfterWrite}
           patient={selectedPatient}
           defaultDateTime={prnNutritionDefaultDt}
         />
         <MedicationDoseModal
           open={showDoseModal}
           onClose={() => { setShowDoseModal(false); setDoseModalMed(null); }}
-          onSaved={fetchSchedule}
+          onSaved={refreshAfterWrite}
           patient={selectedPatient}
           medication={doseModalMed}
           defaultDateTime={doseModalDefaultDt}
@@ -1675,7 +1898,7 @@ const AdminV2Schedule = () => {
         <CareTaskCompleteModal
           open={showCareTaskCompleteModal}
           onClose={() => { setShowCareTaskCompleteModal(false); setCareTaskModalTask(null); }}
-          onSaved={fetchSchedule}
+          onSaved={(result) => { onTaskRecorded(result); refreshAfterWrite(); }}
           patient={selectedPatient}
           task={careTaskModalTask}
           defaultDateTime={careTaskModalDefaultDt}
@@ -1741,9 +1964,8 @@ const AdminV2Schedule = () => {
             </div>
           </div>
         </EntityModal>
-      </div>
-    </AdminV2Layout>
+    </div>
   );
-};
+}
 
 export default AdminV2Schedule;

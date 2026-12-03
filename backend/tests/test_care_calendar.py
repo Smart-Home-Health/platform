@@ -18,8 +18,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from crud.patients import create_patient
-from crud.users import get_role_by_name
-from models.users import Account, User
+from crud.users import get_permission_by_name, get_role_by_name
+from models.users import Account, Role, User
 from schemas.care_task_category import CareTaskCategory
 from schemas.patient import AccessLevel, PatientAccess
 
@@ -207,10 +207,16 @@ def test_medication_board_shows_assignee_for_each_scheduled_dose(admin_client, d
         assert not row['is_completed']
         assert 'type' not in row and 'calendar_coverage' not in row
     token = create_access_token(user=limited_user, account=account)
-    unprivileged = admin_client.get(board, headers={'Authorization': f'Bearer {token}'})
-    legacy_rows = unprivileged.json()['scheduled_medications']
-    assert len(legacy_rows) == len(rows)
-    assert all('responsible_user_name' not in row and 'responsible_user_id' not in row for row in legacy_rows)
+    headers = {'Authorization': f'Bearer {token}'}
+    assert admin_client.get(board, headers=headers).status_code == 403
+    limited_user.roles.append(Role(name='medication_reader', display_name='Medication reader',
+                                   permissions=[get_permission_by_name(db_session, 'medications.read')]))
+    db_session.commit()
+    medication_board = admin_client.get(board, headers=headers)
+    assert medication_board.status_code == 200
+    medication_rows = medication_board.json()['scheduled_medications']
+    assert len(medication_rows) == len(rows)
+    assert all('responsible_user_name' not in row and 'responsible_user_id' not in row for row in medication_rows)
 
 
 def test_deleted_assignee_stays_blocked_through_edits_until_reassigned(admin_client, patient, admin_user,

@@ -15,9 +15,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """Apply calendar responsibility to due occurrences without charting clinical events."""
 from datetime import datetime, timedelta
-import logging
 
-from croniter import croniter, CroniterBadCronError, CroniterBadDateError
 from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import joinedload
@@ -27,14 +25,11 @@ from crud.patients import patient_account_scope
 from models.calendar_coverage import CalendarCoverage, CalendarCoverageCursor
 from models.care_calendar import CalendarEntry
 from schemas.care_task import CareTask
-from schemas.care_task_log import CareTaskLog
 from schemas.care_task_schedule import CareTaskSchedule
-from schemas.nutrition_intake import NutritionIntake
 from schemas.nutrition_schedule import NutritionSchedule
 from schemas.patient import Patient
-from utils.datetime_utils import make_utc, utc_now
+from utils.datetime_utils import make_utc, resolve_tz_for_patient, utc_now
 
-logger = logging.getLogger(__name__)
 EPSILON = timedelta(microseconds=1)
 
 
@@ -65,54 +60,59 @@ def task_category(category_id):
     return f'care_task:{category_id}' if category_id is not None else 'care_tasks'
 
 
-def _manual_occurrences(db, kind, patient_id, start, stop):
-    model = NutritionIntake if kind == 'nutrition' else CareTaskLog
-    # The task log stores UTC wall time. Intakes store a timezone-aware instant.
-    if model is CareTaskLog:
-        start, stop = start.replace(tzinfo=None), stop.replace(tzinfo=None)
-    rows = db.query(model.schedule_id, model.scheduled_time).filter(
-        model.patient_id == patient_id, model.schedule_id.isnot(None),
-        model.scheduled_time >= start.replace(second=0, microsecond=0),
-        model.scheduled_time < stop + timedelta(minutes=1),
-    )
-    return {(sid, make_utc(at).replace(second=0, microsecond=0)) for sid, at in rows}
-
-
 def _cover_range(db, patient_id, start, stop, now):
+    # Import locally because the schedule loaders decorate their results with
+    # existing calendar coverage before merging reminder and feed timing.
+    from crud.reminder_timeline import timeline_rows
+
     windows = calendar_windows(db, patient_id, start, stop, eligible_only=True)
     keys = {key for window in windows for key in window.entry.auto_complete}
     changed = set()
+    tz = resolve_tz_for_patient(db, patient_id)
+    first_day = start.astimezone(tz).date()
+    last_day = (stop - EPSILON).astimezone(tz).date()
+    days = [first_day + timedelta(days=n) for n in range((last_day - first_day).days + 1)]
     for kind, relevant in (
         ('nutrition', 'nutrition' in keys),
         ('care_tasks', any(k == 'care_tasks' or k.startswith('care_task:') for k in keys)),
     ):
         if not relevant:
             continue
+        schedules = {schedule.id: (category, saved) for schedule, category, saved in
+                     _scheduled_candidates(db, patient_id, kind)}
+        if not schedules:
+            continue
         schedule_col = 'nutrition_schedule_id' if kind == 'nutrition' else 'care_task_schedule_id'
-        manual = _manual_occurrences(db, kind, patient_id, start, stop)
-        for schedule, category, effective in _scheduled_candidates(db, patient_id, kind):
-            if effective >= stop:
-                continue
-            try:
-                firings = croniter(schedule.cron_expression, max(start, effective) - EPSILON)
-                while (at := firings.get_next(datetime)) < stop:
-                    if (schedule.id, at.replace(second=0, microsecond=0)) in manual:
-                        continue
-                    window = resolve_window(windows, category, at)
-                    if not window or not window.covers_automatically(category):
-                        continue
-                    entry = window.entry
-                    if at < make_utc(entry.updated_at):
-                        continue
-                    write = insert(CalendarCoverage).values(
-                        patient_id=patient_id, scheduled_time=at, recorded_at=now,
-                        entry_id=entry.id, title=entry.title, user_id=entry.user_id,
-                        **{schedule_col: schedule.id},
-                    ).on_conflict_do_nothing()
-                    if db.execute(write).rowcount:
-                        changed.add(kind)
-            except (CroniterBadCronError, CroniterBadDateError):
-                logger.warning("Invalid %s schedule %s during calendar reconciliation", kind, schedule.id)
+        # A feed's original care day can be yesterday when its start is moved
+        # across midnight. The reminder timeline also loads distant snoozed slots.
+        source_days = ([first_day - timedelta(days=1)] if kind == 'nutrition' else []) + days
+        replan = True
+        while replan:
+            replan = False
+            for row in timeline_rows(db, patient_id, kind, source_days, tz, now, strict=True):
+                if (row.get('completed') or row.get('is_prn') or row.get('row_kind', 'schedule') != 'schedule'
+                        or row.get('schedule_id') not in schedules):
+                    continue
+                slot = make_utc(row['scheduled_time'])
+                due = make_utc(row.get('effective_time') or slot)
+                category, saved = schedules[row['schedule_id']]
+                if not (start <= due < stop) or slot < saved:
+                    continue
+                window = resolve_window(windows, category, due)
+                if not window or not window.covers_automatically(category) or due < make_utc(window.entry.updated_at):
+                    continue
+                entry = window.entry
+                write = insert(CalendarCoverage).values(
+                    patient_id=patient_id, scheduled_time=slot, effective_time=due, recorded_at=now,
+                    entry_id=entry.id, title=entry.title, user_id=entry.user_id,
+                    **{schedule_col: row['schedule_id']},
+                ).on_conflict_do_nothing()
+                if db.execute(write).rowcount:
+                    changed.add(kind)
+                    # Closing an overdue feed can release the next managed feed
+                    # during restart catch-up, before the cursor advances.
+                    if row.get('managed_feed'):
+                        replan = True
     return changed
 
 
@@ -174,6 +174,7 @@ def mark_calendar_covered(db, patient_id, kind, rows, start, end):
         if covered is not None:
             row['completed'] = True
             row['status'] = 'covered'
+            row['effective_time'] = make_utc(covered.effective_time or covered.scheduled_time)
             # A scheduling decision supplies no fluid measurement. Preserve the
             # existing water plan until actual intake is recorded.
 
@@ -189,28 +190,32 @@ def add_calendar_details(db, patient_id, items, user, *, item_type=None):
     for row in items:
         at = row.get('scheduled_time')
         if at and row.get('schedule_id') and not row.get('is_prn'):
-            timed.append((row, make_utc(datetime.fromisoformat(at) if isinstance(at, str) else at)))
+            due = row.get('effective_time') or at
+            slot = make_utc(datetime.fromisoformat(at) if isinstance(at, str) else at)
+            due = make_utc(datetime.fromisoformat(due) if isinstance(due, str) else due)
+            timed.append((row, slot, due))
     if not timed:
         return
-    start = min(at for _, at in timed)
-    end = max(at for _, at in timed) + EPSILON
-    windows = calendar_windows(db, patient_id, start, end, eligible_only=True)
+    start = min(slot for _, slot, _ in timed)
+    end = max(slot for _, slot, _ in timed) + EPSILON
+    windows = calendar_windows(db, patient_id, min(due for _, _, due in timed),
+                               max(due for _, _, due in timed) + EPSILON, eligible_only=True)
     coverage = {}
-    for row, at in timed:
+    for row, slot, due in timed:
         kind = item_type or row['type']
         category = {'medication': 'medications', 'care_task': task_category(row.get('category_id')),
                     'nutrition': 'nutrition'}[kind]
         if row.get('status') == 'covered':
             if kind not in coverage:
                 coverage[kind] = coverage_lookup(db, patient_id, kind, start, end, load_user=True)
-            record = coverage[kind].get((row['schedule_id'], at))
+            record = coverage[kind].get((row['schedule_id'], slot))
             if record is None:
                 continue
             row['calendar_coverage'] = dict(id=record.id, entry_id=record.entry_id, title=record.title,
                                             user_id=record.user_id, can_reopen=can_write)
             person = record.user
         else:
-            window = resolve_window(windows, category, at)
+            window = resolve_window(windows, category, due)
             person = window.entry.user if window else None
         if person is not None:
             row['responsible_user_id'] = person.id

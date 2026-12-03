@@ -25,10 +25,13 @@ const { patientCtx } = vi.hoisted(() => ({
     patients: [], selectPatient: () => {},
   },
 }));
-vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 1 } }) }));
+vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 1, permissions: ['nutrition.read', 'nutrition.create'] } }) }));
 vi.mock('../../contexts/AdminPatientContext', () => ({ useAdminPatient: () => patientCtx }));
-vi.mock('react-router-dom', () => ({ useSearchParams: () => [new URLSearchParams(), () => {}] }));
-vi.mock('../../config', () => ({ default: { apiUrl: '' } }));
+vi.mock('react-router-dom', () => ({ Link: ({ to, children }) => <a href={to}>{children}</a>, useSearchParams: () => [new URLSearchParams(), () => {}] }));
+vi.mock('../../config', () => ({ default: { apiUrl: '' }, apiFetch: (...args) => fetch(...args) }));
+vi.mock('../../services/scheduleManager', () => ({
+  scheduleManagerService: { get: async () => ({ settings: {} }) },
+}));
 
 import AdminV2Schedule from './AdminV2Schedule';
 
@@ -54,6 +57,33 @@ beforeEach(() => {
 });
 
 describe('AdminV2Schedule completion refresh', () => {
+  it('shows a covered occurrence on the nutrition timeline and reopens its coverage without deleting a log', async () => {
+    const pending = feed();
+    const covered = { ...pending, completed: true, status: 'covered', responsible_user_name: 'Natasha',
+      calendar_coverage: { id: 11, title: 'School hours', can_reopen: true } };
+    let item = covered;
+    vi.stubGlobal('fetch', vi.fn(async (url, options) => {
+      if (url.includes('/api/schedule/daily')) {
+        expect(new URL(url, 'https://local.test').searchParams.get('category')).toBe('nutrition');
+        return response(daily([item]));
+      }
+      if (url === '/api/patients/5/calendar/coverage/11/reopen' && options.method === 'POST') {
+        item = pending;
+        return response({});
+      }
+      throw new Error('Unexpected request');
+    }));
+    await act(async () => { render(<AdminV2Schedule category="nutrition" />); });
+    const row = within(rowFor('Lunch'));
+    expect(row.getByText('Calendar covered · Assigned to Natasha · School hours')).toBeVisible();
+    expect(row.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(screen.queryByTitle('Complete all nutrition this hour')).toBeNull();
+    expect(row.getByRole('button', { name: 'Record actual care' })).toBeEnabled();
+    await act(async () => { fireEvent.click(row.getByRole('button', { name: 'Reopen' })); });
+    expect(within(rowFor('Lunch')).queryByRole('button', { name: 'Reopen' })).toBeNull();
+    expect(screen.getByTitle('Complete all nutrition this hour')).toBeEnabled();
+  });
+
   it('refreshes covered rows in place while a caregiver is entering notes', async () => {
     vi.useFakeTimers();
     try {

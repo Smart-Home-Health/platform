@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.8.4
+
+- Track appointments, nursing shifts, and timed care assignments together under **Care → Calendar**. The floating **+** adds an entry on the selected day. Nutrition and care tasks can be marked **Calendar covered** during a delegated window, with the assignment visible on the daily schedule.
+- Set up a nurse’s read-only iCal subscription from their user profile or the navigation menu. Each subscription uses a separate revocable password. One-time events appear within the next 14 days. The setup dialog includes instructions for Apple Calendar on iPhone and Google Calendar on Android.
+- Agents can use MCP to create, update, and delete calendar entries, patient care providers, and businesses in the patient’s account. Deleting a directory record deactivates it and preserves its history. Directory and calendar writes appear in the audit log.
+
+## 0.8.3
+
+- Choose **Remind me later** on a scheduled medication, nutrition entry or care task. The occurrence moves to the selected time on the daily timeline and Live Board. Home Assistant pauses its reminders until then. The next regular occurrence keeps its scheduled time.
+- Set **Mark missed after** on a schedule, or set a care profile default for new schedules. The window runs from the original due time. If a reminder crosses the next occurrence of the same item, the hub shows both times and asks for confirmation. If the chosen time falls beyond the window, you can request a final reminder when it ends.
+- Open recent history from the arrow on a Nutrition Items or Care Tasks card, as on the medication Overview. Each modal shows the selected profile’s last ten records for that item. The daily timeline no longer has a history button on each row.
+- Re-import the **Late care reminder** Home Assistant blueprint to receive a notification at the selected time or at the end of the window, including when another item is already late.
+
+## 0.8.2
+
+- Medications, Nutrition and Care Tasks now use the same daily timeline as the combined Schedule. Opening a section or its Live Board panel shows just that category. Use the arrows or date picker to review yesterday or another day, and **Today** to return.
+- Opening a schedule link for a particular care profile now uses that profile even when the browser last viewed someone else. Schedule reads, recording and undo respect the caregiver's profile and category permissions.
+- The Home Assistant **Schedule details** sensor includes names, due times and counts only for reminder categories enabled in that care profile. Turning a category off removes its entries from the next published update.
+- Updated application and build dependencies to address published security advisories, and removed unused dependencies.
+
+## 0.8.1
+
+- The medication board and daily Schedule now count a scheduled dose consistently when it is recorded after midnight for the previous day. The dose stays linked to its original scheduled time, and the board shows when it was given.
+- The medication Overview shows the **Last given** time for entries with a negative UTC offset.
+
+## 0.8.0
+
+- Open **Schedule → Manage routines** to enable feed timing for a care profile. Choose which feeds and scheduled water share a minimum gap between starts. After a late feed, the schedule and Home Assistant reminders use the adjusted times and allow for the previous feed’s run time.
+- Preview the rest of the day, set a preferred start for an overnight feed, or choose **Move this feed** to change one occurrence. The schedule flags an overnight start that would miss its target.
+- Bathroom checks can be logged manually, scheduled at fixed times, or suggested after a selected feed when no recent change is recorded. Choose which caregivers see in-app suggestions and during which hours. Caregivers can record a dry check or diaper change, snooze a suggestion, or dismiss it.
+- To hear overdue care reminders through Home Assistant, re-import the **Late care reminder** blueprint and select **Voice satellites** in the automation. **Speak overdue item names** optionally includes up to three names in the announcement.
+
+Feed adjustments and bathroom suggestions start switched off for each profile. Migrations 058–061 add the scheduling rules, one-time feed changes, bathroom check history, and suggestion recipients. Health Hub backups include these records.
+
 ## 0.7.4
 
 - Completing or skipping a scheduled care task on the Live Board updates that occurrence on the patient's Schedule and in overdue reminders.

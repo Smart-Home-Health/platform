@@ -17,14 +17,36 @@
 FastAPI dependencies for authentication and authorization
 """
 from fastapi import Depends, HTTPException, status, Request
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from typing import Optional, List
 from db import get_db
+from crud.patients import get_current_patient
 from crud.users import get_user_by_id
 from models.users import User, Account
+from schemas.patient import AccessLevel, Patient, PatientAccess
+from utils.datetime_utils import utc_now
 import logging
 
 logger = logging.getLogger(__name__)
+
+
+def schedule_profile_level(db: Session, user: User, patient_id: int) -> AccessLevel:
+    """Return access to this account's active care profile for schedule reads and management."""
+    patient = db.query(Patient.id).filter_by(id=patient_id, account_id=user.account_id, is_active=True).first()
+    if patient is None:
+        raise HTTPException(404, 'Care profile not found.')
+    if user.is_superuser:
+        return AccessLevel.OWNER
+    grant = db.query(PatientAccess).filter(
+        PatientAccess.patient_id == patient_id,
+        PatientAccess.user_id == user.id,
+        PatientAccess.is_active.is_(True),
+        or_(PatientAccess.expires_at.is_(None), PatientAccess.expires_at > utc_now().replace(tzinfo=None)),
+    ).first()
+    if grant is None:
+        raise HTTPException(404, 'Care profile not found.')
+    return grant.access_level
 
 
 async def get_current_account_id(request: Request) -> int:
@@ -157,6 +179,67 @@ async def get_current_user(request: Request, db: Session = Depends(get_db)) -> U
         )
     
     return user
+
+
+def permitted_schedule_categories(user: User, requested: Optional[str] = None) -> list[str]:
+    categories = (requested,) if requested else ('medications', 'nutrition', 'care_tasks')
+    allowed = [key for key in categories if user.is_superuser or user.has_permission(f'{key}.read')]
+    if not allowed:
+        raise HTTPException(403, 'Schedule read permission required.')
+    return allowed
+
+
+def readable_schedule_categories(db: Session, user: User, patient_id: int, requested: Optional[str] = None) -> list[str]:
+    schedule_profile_level(db, user, patient_id)
+    return permitted_schedule_categories(user, requested)
+
+
+_RECORD_PERMISSIONS = {
+    "medications": ("medications.administer", "medications.update"),
+    "nutrition": ("nutrition.create", "nutrition.update"),
+    "care_tasks": ("care_tasks.perform",),
+}
+
+
+def can_record_schedule(user, category):
+    return user.is_superuser or any(user.has_permission(p) for p in _RECORD_PERMISSIONS[category])
+
+
+def require_schedule_record_permission(user, category):
+    if not can_record_schedule(user, category):
+        raise HTTPException(403, "Schedule recording permission required.")
+
+
+def require_writable_schedule_profile(db, user, patient_id):
+    if schedule_profile_level(db, user, patient_id) == AccessLevel.VIEWER:
+        raise HTTPException(403, "Care profile is read-only.")
+
+
+def require_schedule_edit(db, user, permission, patient_id, catalog=None, *, alternate=None):
+    """A schedule editor needs the category role and scope for its actual template."""
+    if not user.is_superuser and not (user.has_permission(permission) or (alternate and user.has_permission(alternate))):
+        raise HTTPException(403, 'Schedule editing permission required.')
+    if catalog is not None:
+        if catalog.account_id not in (None, user.account_id) or catalog.patient_id not in (None, patient_id):
+            raise HTTPException(404, 'Schedule not found.')
+    if patient_id is None:
+        if not user.is_superuser:
+            raise HTTPException(403, 'Administrator access required to edit a shared schedule.')
+    else:
+        require_writable_schedule_profile(db, user, patient_id)
+
+
+def legacy_schedule_patient(category: str):
+    """Compatibility day routes can omit the patient and use the dashboard selection."""
+    def resolve(patient_id: Optional[int] = None, db: Session = Depends(get_db), user=Depends(get_current_user)) -> int:
+        if patient_id is None:
+            patient = get_current_patient(db)
+            if patient is None:
+                raise HTTPException(404, 'Care profile not found.')
+            patient_id = patient.id
+        readable_schedule_categories(db, user, patient_id, category)
+        return patient_id
+    return resolve
 
 
 async def get_current_active_user(

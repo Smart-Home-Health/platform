@@ -37,6 +37,7 @@ class CalendarCoverage(Base):
     care_task_schedule_id = Column(Integer, ForeignKey('care_task_schedule.id', ondelete='CASCADE'))
     nutrition_schedule_id = Column(Integer, ForeignKey('nutrition_schedules.id', ondelete='CASCADE'))
     scheduled_time = Column(DateTime(timezone=True), nullable=False)
+    effective_time = Column(DateTime(timezone=True))
     recorded_at = Column(DateTime(timezone=True), nullable=False)
     entry_id = Column(Integer, ForeignKey('care_calendar_entries.id', ondelete='SET NULL'))
     title = Column(String, nullable=False)

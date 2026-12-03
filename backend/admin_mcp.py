@@ -26,17 +26,20 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import CallToolResult, ListToolsResult, TextContent, Tool, ToolAnnotations
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
+from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from crud import calendar_tools, medication_plan
+from crud import business_tools, calendar_tools, medication_plan, provider_tools
 from db import SessionLocal
 from models.users import AuditLog
 from modules.calendar_coverage import publish_coverage_changes
 
 logger = logging.getLogger(__name__)
-TOOLS = {**medication_plan.TOOLS, **calendar_tools.TOOLS}
-READ_TOOLS = (medication_plan.ReadPlan, calendar_tools.ReadCalendar)
+TOOLS = {**medication_plan.TOOLS, **calendar_tools.TOOLS, **provider_tools.TOOLS, **business_tools.TOOLS}
+READ_TOOLS = (medication_plan.ReadPlan, calendar_tools.ReadCalendar,
+              provider_tools.ReadProviders, business_tools.ReadBusinesses)
+ADDITIVE_TOOLS = (calendar_tools.CreateCalendarEntry, business_tools.CreateBusiness)
 
 
 def register_admin_mcp(app, session_factory=SessionLocal):
@@ -62,7 +65,7 @@ def register_admin_mcp(app, session_factory=SessionLocal):
     tools = {
         name: Tool(name=name, description=model.__doc__, input_schema=model.model_json_schema(),
                    annotations=ToolAnnotations(read_only_hint=model in READ_TOOLS, open_world_hint=False,
-                                               destructive_hint=model not in (*READ_TOOLS, calendar_tools.CreateCalendarEntry)))
+                                               destructive_hint=model not in (*READ_TOOLS, *ADDITIVE_TOOLS)))
         for name, model in TOOLS.items()
     }
 
@@ -80,6 +83,10 @@ def register_admin_mcp(app, session_factory=SessionLocal):
             changed = set()
             if name in calendar_tools.TOOLS:
                 result, changed = calendar_tools.execute(db, patient_id, data)
+            elif name in provider_tools.TOOLS:
+                result = provider_tools.execute(db, patient_id, data)
+            elif name in business_tools.TOOLS:
+                result = business_tools.execute(db, patient_id, data)
             else:
                 result = medication_plan.execute(db, patient_id, data)
             if model not in READ_TOOLS:
@@ -109,10 +116,12 @@ def register_admin_mcp(app, session_factory=SessionLocal):
         return CallToolResult(structured_content=result, content=[TextContent(type="text", text=json.dumps(result))])
 
     server = Server(
-        "Smart Home Health", version="0.7.0",
-        instructions=("Before editing, use get_calendar or get_medication_plan to verify the patient "
-                      "and obtain the revision for the calendar or medication plan you are changing. "
-                      "Use the calendar entry ID for edits and deletions. Recurring entries represent whole series."),
+        "Smart Home Health", version="0.8.4",
+        instructions=("Read get_calendar, get_medication_plan, get_providers, or get_businesses before writing. "
+                      "Use the patient ID and revision from the directory or plan being changed. "
+                      "Providers belong to the patient. Businesses are shared across their account. "
+                      "Deleting a provider or business deactivates the record. Calendar edits use the entry ID "
+                      "and affect the whole series for recurring events."),
         on_list_tools=list_tools, on_call_tool=call_tool,
         get_tool_input_schema=lambda name: tools[name].input_schema if name in tools else None,
     )
@@ -121,13 +130,14 @@ def register_admin_mcp(app, session_factory=SessionLocal):
         transport_security=TransportSecuritySettings(allowed_hosts=[host], allowed_origins=[]),
     )
 
-    @endpoint.middleware("http")
     async def authenticate(request, call_next):
         scheme, _, value = request.headers.get("authorization", "").partition(" ")
         if scheme.lower() != "bearer" or not hmac.compare_digest(value.encode(), token.encode()):
             return JSONResponse({"detail": "MCP bearer token required"}, status_code=401,
                                 headers={"WWW-Authenticate": "Bearer"})
         return await call_next(request)
+
+    endpoint.add_middleware(BaseHTTPMiddleware, dispatch=authenticate)
 
     # The SDK owns the /mcp route and its session-manager lifespan. Include the
     # latter in FastAPI's lifespan alongside the existing startup/shutdown hooks.

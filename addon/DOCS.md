@@ -41,11 +41,12 @@ Open it from the sidebar once started (the "Health Hub" panel).
 | `log_level` | `info` | Add-on log verbosity. |
 
 <a id="medication-plan-tools-for-keywright"></a>
+<a id="calendar-and-medication-plan-tools-for-keywright"></a>
 
-### Calendar and medication plan tools for Keywright
+### Patient administration tools for Keywright
 
-The optional MCP endpoint lets a broker manage one patient’s care calendar and
-medication plan. The medication tools are `get_medication_plan`,
+The optional MCP endpoint lets a broker manage one patient’s care calendar, providers,
+medication plan, and the business directory shared by that patient’s account. The medication tools are `get_medication_plan`,
 `add_medication`, `retire_medication`, `set_medication_schedule`, and
 `replace_medications`. Caregivers continue to record doses, care tasks and
 food in Health Hub.
@@ -62,12 +63,14 @@ food in Health Hub.
    Use the broker-reachable HTTPS URL ending in `/mcp`. For the add-on,
    point your TLS reverse proxy at the direct port (8000) and preserve the Host
    header. Store `Authorization: Bearer <mcp_token>` in the resource headers.
-3. Discover the tools and read the calendar or medication plan before making changes.
+3. Discover the tools and read the directory, calendar, or medication plan you want to change.
 
    ```sh
    kw tool health-hub --list -r "Inspect patient administration tools"
    kw tool health-hub get_calendar -r "Read this week's care calendar"
    kw tool health-hub get_medication_plan -r "Read the medication plan before editing"
+   kw tool health-hub get_providers -r "Read this patient's care team"
+   kw tool health-hub get_businesses -r "Read the household business directory"
    ```
 
 `get_calendar` opens the current week. Supply `start` and `end` as local dates to
@@ -86,6 +89,20 @@ caregiver IDs, care category keys, and occurrences with their underlying entry I
 
 After a calendar change or a lost response, read the calendar again. The revision
 covers the patient’s entire calendar, including entries outside the requested period.
+
+For directory writes, pass the `patient_id` and `revision` from the corresponding read tool.
+
+| Directory | Create | Edit | Delete |
+| --- | --- | --- | --- |
+| `get_providers` | `create_provider` with `provider` | `update_provider` with `provider_id` and `changes` | `delete_provider` with `provider_id` |
+| `get_businesses` | `create_business` with `business` | `update_business` with `business_id` and `changes` | `delete_business` with `business_id` |
+
+Send only the fields to change when editing. To associate a provider with a practice, use its active business ID.
+Deleting a provider or business deactivates it and preserves existing references. Business changes apply across the
+patient’s account. Read the affected directory again before the next write or after a stale-revision response.
+On upgrades, businesses on single-account installations become available automatically. On multi-account installations,
+MCP includes legacy businesses whose existing links identify a single owner. Shared or unassigned legacy records
+remain accessible from the app’s business directory.
 
 For a supplement swap, identify both outgoing IDs and supply the new products'
 label details, on-hand quantities, start dates and schedules. Send the pairs in

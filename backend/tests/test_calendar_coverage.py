@@ -218,3 +218,73 @@ def test_sweeper_publishes_changes_and_finishes_an_inflight_tick_on_shutdown(mon
         assert published == [('nutrition', 7)]
 
     asyncio.run(exercise())
+
+
+def test_shift_uses_moved_feed_and_snoozed_task_across_midnight(db_session, patient, admin_user, monkeypatch):
+    from crud.care_tasks import get_overdue_care_tasks
+    from crud.calendar_coverage import add_calendar_details
+    from crud.feed_start_overrides import StartOverrideRequest, save_start_override
+    from crud.reminder_timeline import timeline_rows
+    from crud.schedule_manager import ManagerSettings, save_settings
+    from schemas.schedule_reminder import ScheduleReminder
+    from utils.datetime_utils import resolve_tz_for_patient
+
+    db = db_session
+    slot = datetime(2026, 3, 18, 3, tzinfo=timezone.utc)  # 11pm in the patient's timezone
+    due = slot + timedelta(hours=2)
+    saved = slot - timedelta(hours=1)
+    task, feed = _schedules(db, patient.id, saved)
+    task.cron_expression = feed.cron_expression = '0 3 * * *'
+    _entry(db, patient.id, saved, None, slot, slot + timedelta(minutes=15), ['nutrition', 'care_tasks'])
+    night = _entry(db, patient.id, saved, admin_user.id, due, due + timedelta(hours=1), ['nutrition', 'care_tasks'])
+    db.commit()
+    save_settings(db, patient.id, ManagerSettings(feeds_enabled=True, feed_schedule_ids=[feed.id], min_gap_minutes=30,
+                                                 overnight_schedule_id=feed.id, overnight_target='01:00'), None)
+    save_start_override(db, patient.id, StartOverrideRequest(schedule_id=feed.id, scheduled_time=slot,
+                                                             earliest_start=due), None)
+    db.add(ScheduleReminder(patient_id=patient.id, category='care_tasks', schedule_id=task.id,
+                            scheduled_at=slot, original_due_at=slot, remind_at=due,
+                            deadline_at=due + timedelta(hours=1), updated_at=saved))
+    db.commit()
+
+    tz = resolve_tz_for_patient(db, patient.id)
+    days = [slot.astimezone(tz).date(), due.astimezone(tz).date()]
+    assert reconcile_before_calendar_change(db, patient.id, slot) == set()
+    monkeypatch.setattr('crud.care_tasks.utc_now', lambda: slot + timedelta(minutes=20))
+    assert not any(r['scheduled_time'] == slot.isoformat() for r in get_overdue_care_tasks(db, patient.id))
+    task_rows = timeline_rows(db, patient.id, 'care_tasks', days, tz, slot)
+    pending = next(row for row in task_rows if row['scheduled_time'] == slot)
+    add_calendar_details(db, patient.id, [pending], admin_user, item_type='care_task')
+    assert pending['responsible_user_id'] == admin_user.id
+    assert reconcile_before_calendar_change(db, patient.id, due) == {'nutrition', 'care_tasks'}
+    rows = db.query(CalendarCoverage).filter_by(patient_id=patient.id).all()
+    assert len(rows) == 2
+    assert all((r.scheduled_time, r.effective_time, r.entry_id) == (slot, due, night.id) for r in rows)
+    for kind in ('care_tasks', 'nutrition'):
+        board = timeline_rows(db, patient.id, kind, days, tz, due + timedelta(minutes=5), strict=True)
+        covered = next(row for row in board if row['scheduled_time'] == slot)
+        assert covered['status'] == 'covered' and covered['effective_time'] == due
+        assert covered['completed_at'] is None and covered['log_id'] is None
+    assert db.query(NutritionIntake).filter_by(patient_id=patient.id).count() == 0
+
+
+def test_fixed_check_outcomes_stay_distinct_from_task_coverage(db_session, patient, admin_user):
+    from crud.scheduling import get_scheduled_nutrition
+    from schemas.schedule_manager import ScheduleManagerAction
+
+    db = db_session
+    slot = datetime(2026, 3, 18, 8, tzinfo=timezone.utc)
+    saved = slot - timedelta(minutes=20)
+    check = NutritionSchedule(patient_id=patient.id, name='Morning check', schedule_type='diaper_check',
+                              cron_expression='0 8 * * *', created_at=saved, updated_at=saved)
+    db.add(check)
+    _entry(db, patient.id, saved, None, slot, slot + timedelta(minutes=30), ['nutrition'])
+    db.commit()
+    assert not reconcile_before_calendar_change(db, patient.id, slot)
+    assert db.query(CalendarCoverage).count() == 0
+    db.add(ScheduleManagerAction(patient_id=patient.id, action='dry', occurred_at=slot,
+                                 recorded_by=admin_user.id, check_schedule_id=check.id, check_scheduled_time=slot))
+    db.flush()
+    row, = get_scheduled_nutrition(db, slot.date(), patient.id, tz=timezone.utc, as_of=slot, strict=True)
+    assert row['completed'] and row['check_outcome'] == 'dry'
+    assert row['row_kind'] == 'diaper_check' and row.get('status') != 'covered'

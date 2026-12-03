@@ -15,7 +15,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 from typing import Optional, List
 from datetime import datetime
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 
 # Pydantic models for businesses
@@ -76,7 +76,7 @@ class BusinessUpdate(BaseModel):
 class BusinessResponse(BaseModel):
     id: int
     name: str
-    business_types: List[str] = Field(default_factory=list)
+    business_types: List[str] = Field(default_factory=list, validation_alias=AliasChoices('business_types', 'types'))
     # Legacy field for backwards compatibility
     business_type: Optional[str] = None
     phone: Optional[str] = None

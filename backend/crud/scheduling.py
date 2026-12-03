@@ -18,7 +18,7 @@ Scheduling CRUD operations for care tasks
 """
 import logging
 from datetime import datetime, timedelta, timezone
-from croniter import croniter
+from croniter import CroniterBadCronError, CroniterBadDateError, croniter
 from sqlalchemy.orm import Session
 from schemas.care_task import CareTask
 from schemas.care_task_schedule import CareTaskSchedule
@@ -26,6 +26,8 @@ from schemas.care_task_log import CareTaskLog
 from nutrition_vocab import LOCATION_LABELS, to_ml
 from care_task_vocab import completion_timing, is_nutrition_category
 from crud.calendar_coverage import mark_calendar_covered
+from crud.reminder_windows import new_reminder_window
+from crud.medication_occurrences import medication_logs_for_window, medication_logs_by_firing
 from crud.patients import get_active_patient, patient_account_scope
 from utils.datetime_utils import (
     utc_now,
@@ -40,7 +42,7 @@ logger = logging.getLogger('crud')
 
 
 # --- CareTaskSchedule CRUD ---
-def add_care_task_schedule(db: Session, care_task_id, cron_expression, description=None, active=True, notes=None, patient_id=None):
+def add_care_task_schedule(db: Session, care_task_id, cron_expression, description=None, active=True, notes=None, patient_id=None, reminder_window_minutes=None):
     """
     Add a new care task schedule
     """
@@ -55,6 +57,7 @@ def add_care_task_schedule(db: Session, care_task_id, cron_expression, descripti
         schedule = CareTaskSchedule(
             care_task_id=care_task_id,
             patient_id=patient_id,
+            reminder_window_minutes=new_reminder_window(db, patient_id, reminder_window_minutes),
             cron_expression=cron_expression,
             description=description,
             active=active,
@@ -108,6 +111,7 @@ def get_care_task_schedules(db: Session, care_task_id, patient_id=None):
             {
                 'id': s.id,
                 'care_task_id': s.care_task_id,
+                'reminder_window_minutes': s.reminder_window_minutes,
                 'patient_id': s.patient_id,
                 'cron_expression': s.cron_expression,
                 'description': s.description,
@@ -157,6 +161,7 @@ def get_all_care_task_schedules(db: Session, active_only=True, patient_id=None):
             {
                 'id': s.id,
                 'care_task_id': s.care_task_id,
+                'reminder_window_minutes': s.reminder_window_minutes,
                 'care_task_name': s.care_task.name if s.care_task else None,
                 'patient_id': s.patient_id,
                 'cron_expression': s.cron_expression,
@@ -374,6 +379,36 @@ def get_daily_care_task_schedule(db: Session, patient_id=None, tz=None):
         bounds = local_day_bounds(tz)
         current_time = bounds['now_utc']
 
+        if patient_id is None:
+            selected = get_active_patient(db)
+            patient_id = selected.id if selected else None
+        if patient_id is not None and patient_id != -1:
+            from crud.reminder_timeline import timeline_rows
+            rows = timeline_rows(db, patient_id, 'care_tasks', [bounds['local_yesterday'], bounds['local_today']],
+                                 tz, current_time)
+            for item in rows:
+                item['patient_id'] = patient_id
+                item['care_task_category_name'] = item['category_name']
+                item['care_task_category_color'] = item['category_color'] or '#6f42c1'
+                item['is_completed'] = item['completed']
+                item['completed_time'] = item['completed_at']
+                item['performed_by'] = item['completed_by']
+                item.pop('_reminder_alert', None)
+                if item['completed']:
+                    item['status'] = item.get('status') or 'completed'
+                    item['notes'] = item.pop('completion_notes', item['notes'])
+                elif item['reminder_state'] in ('snoozed', 'missed'):
+                    item['status'] = item['reminder_state']
+                elif item['is_yesterday']:
+                    item['status'] = 'missed'
+                else:
+                    offset = (current_time - item['effective_time']).total_seconds() / 60
+                    item['status'] = ('pending' if offset < -30 else 'due_warning' if offset < -15
+                                      else 'due_on_time' if offset < 15 else 'due_late')
+            rows.sort(key=lambda row: row.get('effective_time', row['scheduled_time']))
+            return {'scheduled_care_tasks': rows, 'generated_at': current_time.isoformat()}
+
+        # The legacy all-patient summary has no single profile's reminder timeline.
         # A single UTC calendar date no longer equals the local day, so fetch
         # every UTC date spanning the local yesterday+today, dedup, then bucket
         # by the local-day boundaries.
@@ -598,49 +633,22 @@ def complete_care_task(db: Session, task_id, schedule_id=None, scheduled_time=No
 
 
 def get_due_and_upcoming_care_tasks_count(db: Session, patient_id=None, tz=None):
-    """
-    Count scheduled care-task occurrences that are "due" for the badge/summary.
-
-    An occurrence counts when it is NOT yet completed/skipped AND its scheduled
-    time falls within the window [start of the local prior day, now + 1 hour].
-    The daily schedule (account-local today+yesterday) spans the window and
-    matches completions to occurrences by ``scheduled_time``, so we only need the
-    open occurrences up to the one-hour lookahead. This mirrors the medication
-    and nutrition counters, keeping all badges on one shared window.
-    """
-    try:
-        from crud.medications import _count_due_and_upcoming
-        schedule_data = get_daily_care_task_schedule(db, patient_id=patient_id, tz=tz)
-        tasks = schedule_data.get('scheduled_care_tasks', [])
-        return _count_due_and_upcoming(tasks)
-    except Exception as e:
-        logger.error(f"Error getting due/upcoming care tasks count: {e}")
-        return 0
-
-
-def get_care_task_due_now_late_counts(db: Session, patient_id=None, tz=None):
-    """Return {'due_now', 'late'} care-task badge counts (mirrors the medication
-    badge counter; see crud.medications._count_due_now_and_late)."""
-    try:
-        from crud.medications import _count_due_now_and_late
-        schedule_data = get_daily_care_task_schedule(db, patient_id=patient_id, tz=tz)
-        tasks = schedule_data.get('scheduled_care_tasks', [])
-        return _count_due_now_and_late(tasks)
-    except Exception as e:
-        logger.error(f"Error getting due_now/late care task counts: {e}")
-        return {'due_now': 0, 'late': 0}
+    return get_care_task_schedule_counts(db, patient_id=patient_id, tz=tz)['due']
 
 
 def get_care_task_schedule_counts(db: Session, patient_id=None, tz=None):
-    """Return {'due', 'overdue'} care-task counts from one schedule fetch."""
-    try:
-        from crud.medications import _count_due_and_upcoming, _count_overdue
-        schedule_data = get_daily_care_task_schedule(db, patient_id=patient_id, tz=tz)
-        tasks = schedule_data.get('scheduled_care_tasks', [])
-        return {'due': _count_due_and_upcoming(tasks), 'overdue': _count_overdue(tasks)}
-    except Exception as e:
-        logger.error(f"Error getting care task schedule counts: {e}")
-        return {'due': 0, 'overdue': 0}
+    """Count actionable occurrences using the same reminder timeline as Home Assistant."""
+    from crud.schedule_status import dashboard_schedule_counts
+    now = local_day_bounds(tz or resolve_tz_for_patient(db, patient_id))['now_utc']
+    counts = dashboard_schedule_counts(db, patient_id, 'care_task_counts', now, tz)
+    return {'due': counts['due'], 'overdue': counts['overdue']}
+
+
+def get_care_task_due_now_late_counts(db: Session, patient_id=None, tz=None):
+    from crud.schedule_status import dashboard_schedule_counts
+    now = local_day_bounds(tz or resolve_tz_for_patient(db, patient_id))['now_utc']
+    counts = dashboard_schedule_counts(db, patient_id, 'care_task_counts', now, tz)
+    return {'due_now': counts['due_now'], 'late': counts['late']}
 
 
 def get_care_task_schedule(db: Session, schedule_id):
@@ -657,6 +665,7 @@ def get_care_task_schedule(db: Session, schedule_id):
             'care_task_id': schedule.care_task_id,
             'care_task_name': schedule.care_task.name if schedule.care_task else None,
             'cron_expression': schedule.cron_expression,
+            'reminder_window_minutes': schedule.reminder_window_minutes,
             'description': schedule.description,
             'active': schedule.active,
             'notes': schedule.notes,
@@ -758,67 +767,22 @@ def get_scheduled_medications(db: Session, target_date, patient_id: int, tz_offs
             (Medication.end_date == None) | (Medication.end_date >= datetime.combine(target_date, datetime.min.time()))
         ).all()
 
-        # Migration 001 stores medication scheduled_time as timestamp without
-        # time zone, holding UTC wall-clock values. Compare naive UTC bounds
-        # so PostgreSQL does not apply its session timezone to those values.
-        med_logs = db.query(MedicationLog).filter(
-            MedicationLog.patient_id == patient_id,
-            MedicationLog.schedule_id.isnot(None),
-            MedicationLog.scheduled_time >= local_start_utc.replace(tzinfo=None),
-            MedicationLog.scheduled_time < local_end_utc.replace(tzinfo=None),
-        ).all()
-
-        # Match full UTC minutes regardless of the database session timezone.
-        # Retain the date because a 25-hour local day can span two occurrences
-        # of the same UTC HH:MM on different dates.
-        log_lookup = {}
-        for log in med_logs:
-            if log.scheduled_time:
-                key = (log.schedule_id, make_utc(log.scheduled_time).replace(second=0, microsecond=0))
-                log_lookup[key] = log
-
-        # Older scheduled administrations sometimes have only the actual time.
-        # Assign each to one firing, including when it was given across midnight.
-        from crud.dose_grace import LOG_MATCH_WINDOW, nearest_logged_firing
-        legacy_by_schedule = {}
-        if schedules:
-            legacy_logs = db.query(MedicationLog).filter(
-                MedicationLog.patient_id == patient_id,
-                MedicationLog.schedule_id.in_([schedule.id for schedule in schedules]),
-                MedicationLog.scheduled_time.is_(None),
-                MedicationLog.administered_at >= local_start_utc - LOG_MATCH_WINDOW,
-                MedicationLog.administered_at < local_end_utc + LOG_MATCH_WINDOW,
-            )
-            for log in legacy_logs:
-                legacy_by_schedule.setdefault(log.schedule_id, []).append(log)
-
+        logs_by_schedule = medication_logs_for_window(db, schedules, patient_id, local_start_utc, local_end_utc)
         scheduled_meds = []
 
         for schedule in schedules:
             try:
-                for log in legacy_by_schedule.get(schedule.id, []):
-                    firing = nearest_logged_firing(schedule.cron_expression, log.administered_at)
-                    if firing is not None:
-                        log_lookup.setdefault((schedule.id, firing), log)
+                log_lookup = medication_logs_by_firing(schedule, logs_by_schedule.get(schedule.id, ()))
 
-                # Walk croniter forward from just before the local-day window in UTC.
-                base_time = local_start_utc - timedelta(hours=1)
-                cron = croniter(schedule.cron_expression, base_time)
-
-                while True:
-                    next_time_utc = cron.get_next(datetime).replace(tzinfo=timezone.utc)
-                    if next_time_utc >= local_end_utc:
-                        break
-                    if next_time_utc < local_start_utc:
-                        continue
-
-                    key = (schedule.id, next_time_utc.replace(second=0, microsecond=0))
-                    log = log_lookup.get(key)
+                for next_time_utc in nutrition_occurrences(schedule, local_start_utc, local_end_utc):
+                    log = log_lookup.get(next_time_utc)
 
                     scheduled_meds.append({
                         'schedule_id': schedule.id,
                         'medication_id': schedule.medication_id,
                         'medication_name': schedule.medication.name,
+                        'reminder_window_minutes': schedule.reminder_window_minutes,
+                        'grace_period_hours': schedule.grace_period_hours,
                         'dose_amount': schedule.dose_amount,
                         'dose_unit': schedule.medication.quantity_unit,
                         # Real UTC ISO with offset; the frontend converts to
@@ -826,6 +790,7 @@ def get_scheduled_medications(db: Session, target_date, patient_id: int, tz_offs
                         'scheduled_time': next_time_utc,
                         'description': schedule.description,
                         'cron_expression': schedule.cron_expression,
+                        'actual_dose': log.dose_amount if log else None,
                         'completed': log is not None,
                         # A skipped scheduled dose is recorded as a log with
                         # dose_amount == 0; surface it so the frontend can show
@@ -956,6 +921,8 @@ def get_scheduled_care_tasks(db: Session, target_date, patient_id: int, tz_offse
                         'care_task_id': schedule.care_task_id,
                         'care_task_name': schedule.care_task.name,
                         'care_task_description': schedule.care_task.description,
+                        'reminder_window_minutes': schedule.reminder_window_minutes,
+                        'cron_expression': schedule.cron_expression,
                         # Real UTC datetime — frontend converts to local for display.
                         'scheduled_time': next_time_utc,
                         'schedule_description': schedule.description,
@@ -968,6 +935,7 @@ def get_scheduled_care_tasks(db: Session, target_date, patient_id: int, tz_offse
                         # care_task_log.status is completed | skipped | partial;
                         # surface it so skipped tasks render distinctly.
                         'status': log.status if log else None,
+                        'completion_notes': log.notes if log else None,
                         'completed_at': log.completed_at.isoformat() if log else None,
                         'completed_by': log.performed_by if log else None,
                         'log_id': log.id if log else None,
@@ -1028,7 +996,23 @@ def get_scheduled_care_tasks(db: Session, target_date, patient_id: int, tz_offse
         return []
 
 
-def get_scheduled_nutrition(db: Session, target_date, patient_id: int, tz_offset_minutes=None, tz=None, *, strict=False):
+def nutrition_occurrences(schedule, start_utc, end_utc):
+    """Iterate this schedule in [start, end), isolating invalid legacy recurrences."""
+    try:
+        cron = croniter(schedule.cron_expression, start_utc - timedelta(microseconds=1))
+        for instant in cron.all_next(datetime):
+            if instant >= end_utc:
+                break
+            yield instant
+    except (CroniterBadCronError, CroniterBadDateError) as exc:
+        logger.warning("Skipping invalid nutrition recurrence for schedule %s: %s", schedule.id, exc)
+
+
+_SAVED_FEED_SETTINGS = object()
+
+
+def get_scheduled_nutrition(db: Session, target_date, patient_id: int, tz_offset_minutes=None, tz=None,
+                            *, strict=False, feed_settings=_SAVED_FEED_SETTINGS, as_of=None):
     """
     Get all nutrition items scheduled for a specific date for a patient.
     Uses the nutrition_schedules table for meals, hydration, bathroom checks, etc.
@@ -1096,17 +1080,7 @@ def get_scheduled_nutrition(db: Session, target_date, patient_id: int, tz_offset
                     else (to_ml(schedule.default_amount, schedule.default_amount_unit) or 0)
                 )
 
-                # Walk croniter forward from just before the local-day window in UTC.
-                base_time = local_start_utc - timedelta(hours=1)
-                cron = croniter(schedule.cron_expression, base_time)
-
-                while True:
-                    next_time_utc = cron.get_next(datetime).replace(tzinfo=timezone.utc)
-                    if next_time_utc >= local_end_utc:
-                        break
-                    if next_time_utc < local_start_utc:
-                        continue
-
+                for next_time_utc in nutrition_occurrences(schedule, local_start_utc, local_end_utc):
                     key = (schedule.id, next_time_utc.replace(second=0, microsecond=0))
                     log = log_lookup.get(key)
 
@@ -1115,6 +1089,7 @@ def get_scheduled_nutrition(db: Session, target_date, patient_id: int, tz_offset
                         'name': schedule.name,
                         'schedule_type': schedule.schedule_type,
                         'default_item_name': schedule.default_item_name,
+                        'reminder_window_minutes': schedule.reminder_window_minutes,
                         'default_amount': schedule.default_amount,
                         'default_amount_unit': schedule.default_amount_unit,
                         'default_calories': schedule.default_calories,
@@ -1376,11 +1351,22 @@ def get_scheduled_nutrition(db: Session, target_date, patient_id: int, tz_offset
                 'skipped': False,
             })
 
+        from crud.schedule_manager import attach_check_outcomes
+        attach_check_outcomes(db, patient_id, scheduled_nutrition, local_start_utc, local_end_utc)
         mark_calendar_covered(db, patient_id, 'nutrition', scheduled_nutrition, local_start_utc, local_end_utc)
         _apply_water_budget(db, patient_id, scheduled_nutrition,
                             local_start_utc, local_end_utc)
+        if feed_settings is _SAVED_FEED_SETTINGS:
+            from crud.schedule_manager import read_settings
+            feed_settings = read_settings(db, patient_id)
+        if feed_settings:
+            from crud.feed_timing import apply_feed_timing
+            planning_tz = tz or timezone(timedelta(minutes=tz_offset_minutes or 0))
+            apply_feed_timing(db, scheduled_nutrition, patient_id, feed_settings, schedules,
+                              local_start_utc, planning_tz,
+                              as_of or utc_now())
 
-        return sorted(scheduled_nutrition, key=lambda x: x['scheduled_time'])
+        return sorted(scheduled_nutrition, key=lambda x: x.get('effective_time', x['scheduled_time']))
 
     except Exception as e:
         if strict:
@@ -1495,155 +1481,22 @@ def _apply_water_budget(db, patient_id, rows, local_start_utc, local_end_utc):
 
 
 def get_due_and_upcoming_nutrition_count(db: Session, patient_id=None, tz=None):
-    """
-    Returns the count of scheduled nutrition items that need attention:
-    - missed (yesterday or today, scheduled >1h ago and not completed)
-    - due/late (today, scheduled 15min–1h ago and not completed)
-    - ready (today, within ±15min of now and not completed)
-    - upcoming (today, scheduled within the next hour and not completed)
-
-    PRN (ad-hoc) intakes and outputs are excluded — they're already done.
-
-    Scoped to ``patient_id`` when provided (for per-patient dashboard badges);
-    falls back to the global active patient otherwise. The today/yesterday window
-    is the patient's account-local day (``tz``, resolved from the account when
-    not passed) so it shares one window with the medication/care-task badges and
-    doesn't count items from two local days ago.
-    """
     return get_nutrition_schedule_counts(db, patient_id=patient_id, tz=tz)['due']
 
 
 def get_nutrition_schedule_counts(db: Session, patient_id=None, tz=None):
-    """Return {'due', 'overdue'} nutrition counts from one schedule fetch.
-
-    'due' matches the missed/late/ready/upcoming window described on
-    ``get_due_and_upcoming_nutrition_count``. 'overdue' is the subset whose
-    scheduled hour has fully passed (still normal during its own hour).
-    """
-    try:
-        if patient_id is None:
-            active_patient = get_active_patient(db)
-            if not active_patient:
-                return {'due': 0, 'overdue': 0}
-            patient_id = active_patient.id
-
-        if tz is None:
-            tz = resolve_tz_for_patient(db, patient_id)
-        bounds = local_day_bounds(tz)
-        now = bounds['now_utc']
-        hour_start = now.replace(minute=0, second=0, microsecond=0)
-
-        # Fetch the UTC calendar dates that span the local yesterday+today, then
-        # dedup and trim to the exact local-day window. A single UTC date no
-        # longer equals the local day, so this is what excludes items that fall
-        # in "UTC yesterday" but are really two local days ago.
-        raw = []
-        for utc_date in bounds['utc_dates']:
-            raw.extend(get_scheduled_nutrition(db, utc_date, patient_id))
-
-        seen = set()
-        due = 0
-        overdue = 0
-        for item in raw:
-            scheduled_time = item.get('scheduled_time')
-            if isinstance(scheduled_time, str):
-                scheduled_time = datetime.fromisoformat(scheduled_time)
-            if scheduled_time is None:
-                continue
-            if scheduled_time.tzinfo is None:
-                scheduled_time = scheduled_time.replace(tzinfo=timezone.utc)
-
-            # Trim to the local today+yesterday window and dedup across the
-            # overlapping per-UTC-date fetches.
-            if not (bounds['yesterday_start_utc'] <= scheduled_time < bounds['today_end_utc']):
-                continue
-            key = (item.get('schedule_id'), scheduled_time, item.get('followup_id'))
-            if key in seen:
-                continue
-            seen.add(key)
-
-            if item.get('is_prn'):
-                continue
-            if item.get('completed'):
-                continue
-            # An explicitly skipped flush is decided, not due.
-            if item.get('skipped'):
-                continue
-
-            diff_seconds = (scheduled_time - now).total_seconds()
-            # missed/late/ready, OR upcoming within the next hour
-            if diff_seconds < -900 or abs(diff_seconds) <= 900 or (0 < diff_seconds <= 3600):
-                due += 1
-            if scheduled_time < hour_start:
-                overdue += 1
-
-        return {'due': due, 'overdue': overdue}
-    except Exception as e:
-        logger.error(f"Error getting nutrition schedule counts: {e}")
-        return {'due': 0, 'overdue': 0}
+    """Count actionable occurrences using the same reminder timeline as Home Assistant."""
+    from crud.schedule_status import dashboard_schedule_counts
+    now = local_day_bounds(tz or resolve_tz_for_patient(db, patient_id))['now_utc']
+    counts = dashboard_schedule_counts(db, patient_id, 'nutrition_counts', now, tz)
+    return {'due': counts['due'], 'overdue': counts['overdue']}
 
 
 def get_nutrition_due_now_late_counts(db: Session, patient_id=None, tz=None):
-    """Return {'due_now', 'late'} nutrition badge counts.
-
-    Mirrors the medication/care-task badge counter for the per-patient MQTT
-    badge sensors: ``due_now`` = scheduled within ±1h of now, ``late`` = more
-    than 1h past. PRN intakes and completed items are excluded; the window is the
-    patient's account-local today+yesterday (same as the dashboard badge)."""
-    try:
-        if patient_id is None:
-            active_patient = get_active_patient(db)
-            if not active_patient:
-                return {'due_now': 0, 'late': 0}
-            patient_id = active_patient.id
-
-        if tz is None:
-            tz = resolve_tz_for_patient(db, patient_id)
-        bounds = local_day_bounds(tz)
-        now = bounds['now_utc']
-
-        raw = []
-        for utc_date in bounds['utc_dates']:
-            raw.extend(get_scheduled_nutrition(db, utc_date, patient_id))
-
-        seen = set()
-        due_now = 0
-        late = 0
-        for item in raw:
-            scheduled_time = item.get('scheduled_time')
-            if isinstance(scheduled_time, str):
-                scheduled_time = datetime.fromisoformat(scheduled_time)
-            if scheduled_time is None:
-                continue
-            if scheduled_time.tzinfo is None:
-                scheduled_time = scheduled_time.replace(tzinfo=timezone.utc)
-
-            if not (bounds['yesterday_start_utc'] <= scheduled_time < bounds['today_end_utc']):
-                continue
-            key = (item.get('schedule_id'), scheduled_time, item.get('followup_id'))
-            if key in seen:
-                continue
-            seen.add(key)
-
-            if item.get('is_prn'):
-                continue
-            if item.get('completed'):
-                continue
-            # An explicitly skipped flush is decided, not due.
-            if item.get('skipped'):
-                continue
-
-            diff_seconds = (scheduled_time - now).total_seconds()
-            if diff_seconds < -3600:
-                late += 1
-            elif diff_seconds <= 3600:
-                due_now += 1
-
-        return {'due_now': due_now, 'late': late}
-    except Exception as e:
-        logger.error(f"Error getting due_now/late nutrition counts: {e}")
-        return {'due_now': 0, 'late': 0}
-
+    from crud.schedule_status import dashboard_schedule_counts
+    now = local_day_bounds(tz or resolve_tz_for_patient(db, patient_id))['now_utc']
+    counts = dashboard_schedule_counts(db, patient_id, 'nutrition_counts', now, tz)
+    return {'due_now': counts['due_now'], 'late': counts['late']}
 
 
 # =====================
@@ -1664,6 +1517,8 @@ def canonical_care_task_item(raw: dict) -> dict:
     speaks it. ``is_nutrition`` is resolved here too, so no caller has to
     re-guess it from the category name.
     """
+    from crud.reminder_timeline import reminder_fields
+
     def pick(*keys, default=None):
         for key in keys:
             if key in raw and raw[key] is not None:
@@ -1673,7 +1528,8 @@ def canonical_care_task_item(raw: dict) -> dict:
     scheduled = pick('scheduled_time')
     if hasattr(scheduled, 'isoformat'):
         scheduled_iso = scheduled.isoformat()
-        hour, minute = scheduled.hour, scheduled.minute
+        display_at = pick('effective_time', 'scheduled_time')
+        hour, minute = display_at.hour, display_at.minute
     else:
         scheduled_iso, hour, minute = scheduled, None, None
 
@@ -1706,4 +1562,5 @@ def canonical_care_task_item(raw: dict) -> dict:
         'is_nutrition': is_nutrition_category(category_name),
         'notes': pick('notes'),
         'type': 'care_task',
+        **reminder_fields(raw),
     }
