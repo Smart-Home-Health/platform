@@ -41,10 +41,7 @@ body:has(.vkb-launcher) .em-panel:has(.cal-subscriptions) {
 .cal-phone-setup li { margin: 0 0 .35rem; }
 .cal-phone-setup p { margin-bottom: .75rem; }
 .cal-phone-setup a { color: var(--vc-text-primary); text-decoration: underline; }
-.cal-heading { margin: .3rem 0 1.25rem; }
-.cal-heading h1, .cal-week h2, .cal-agenda h2, .cal-entry h3 { margin: 0; line-height: 1.2; }
-.cal-heading h1 { font-size: clamp(1.5rem, 3.4vw, 2rem); }
-.cal-heading p { margin: .3rem 0 0; font-size: .85rem; color: var(--vc-text-secondary); }
+.cal-paging h1, .cal-agenda h2, .cal-entry h3 { margin: 0; line-height: 1.2; }
 .cal-week, .cal-agenda {
   overflow: hidden;
   border: 1px solid var(--vc-line-strong);
@@ -53,7 +50,7 @@ body:has(.vkb-launcher) .em-panel:has(.cal-subscriptions) {
   background: var(--vc-bg-surface);
 }
 .cal-week-head { padding: .65rem .85rem; }
-.cal-week h2, .cal-agenda h2 { font-size: 1.05rem; }
+.cal-paging h1, .cal-agenda h2 { font-size: 1.05rem; }
 .cal-icon, .cal-today, .cal-weekdays button {
   border: 1px solid var(--vc-line-strong);
   border-radius: 5px;
@@ -64,7 +61,7 @@ body:has(.vkb-launcher) .em-panel:has(.cal-subscriptions) {
   cursor: pointer;
 }
 .cal-icon { display: inline-grid; place-items: center; min-width: 44px; }
-.cal-paging h2 { text-align: center; }
+.cal-paging h1 { text-align: center; }
 .cal-today { padding: 0 .85rem; }
 .cal-jump .em-input { width: auto; min-height: 44px; }
 .cal-days, .cal-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
