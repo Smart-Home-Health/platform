@@ -32,6 +32,15 @@ import './settings/settings-page.css';
 // a blank first option.
 const NONE = '__none__';
 
+// These keys are part of the portable backup format.
+const BACKUP_LABELS = {
+  patient: 'Care profile',
+  patient_vital_ranges: 'Vital sign ranges',
+  patient_env_ranges: 'Room condition ranges',
+  patient_vent_pins: 'Pinned ventilator readings',
+  patient_vent_pin_state: 'Ventilator pin settings',
+};
+
 const AdminV2Backup = () => {
   const { user } = useAuth();
   const { patients, loadingPatients, refreshPatients } = useAdminPatient();
@@ -70,7 +79,7 @@ const AdminV2Backup = () => {
     setExportError('');
     setExportSuccess('');
     if (!exportPatientId) {
-      setExportError('Select a patient to back up.');
+      setExportError('Choose a care profile to back up.');
       return;
     }
     setExporting(true);
@@ -137,7 +146,7 @@ const AdminV2Backup = () => {
     } catch (err) {
       setRestoreError(rejected
         ? (err.message || 'Restore rejected')
-        : `Restore completion could not be confirmed. Check the patient list before retrying to avoid creating a duplicate. ${err.message || ''}`);
+        : `We couldn’t confirm that the restore finished. Check the care profiles before trying again to avoid creating a duplicate. ${err.message || ''}`);
     } finally {
       setRestoring(false);
     }
@@ -153,7 +162,7 @@ const AdminV2Backup = () => {
         <div className="cfg cfg-cols">
           <CfgSection
             icon={<DatabaseIcon size={16} />}
-            title="Export Patient"
+            title="Export care profile"
             actions={
               <button type="button" className="em-submit" onClick={handleExport}
                       disabled={exporting || !exportPatientId}>
@@ -166,9 +175,9 @@ const AdminV2Backup = () => {
               {exportSuccess && <p className="em-success" role="status">{exportSuccess}</p>}
 
               <EmField
-                label="Patient"
+                label="Care profile"
                 htmlFor="export-patient"
-                hint="Includes the patient's care records and stored attachments. Accounts, sign-in credentials, device pairing, and integration settings are configured separately."
+                hint="Includes the care records and attachments saved in this profile. Accounts, sign-in credentials, device pairing, and integration settings are configured separately."
               >
                 <EmSelect
                   id="export-patient"
@@ -176,7 +185,7 @@ const AdminV2Backup = () => {
                   onChange={(e) => setExportPatientId(e.target.value === NONE ? '' : e.target.value)}
                   disabled={loadingPatients || exporting}
                 >
-                  <option value={NONE}>-- Select patient --</option>
+                  <option value={NONE}>Choose a care profile</option>
                   {activePatients.map(p => (
                     <option key={p.id} value={String(p.id)}>
                       {p.first_name} {p.last_name}{p.medical_record_number ? ` (MRN ${p.medical_record_number})` : ''}
@@ -189,7 +198,7 @@ const AdminV2Backup = () => {
 
           <CfgSection
             icon={<UndoIcon size={16} />}
-            title="Restore Patient"
+            title="Restore care profile"
             actions={
               <button type="button" className="em-submit" onClick={handleRestore}
                       disabled={restoring || !restoreFile}>
@@ -201,13 +210,13 @@ const AdminV2Backup = () => {
               {restoreError && <p className="em-error" role="alert">{restoreError}</p>}
               {restoreResult && (
                 <div className="em-success" role="status">
-                  Restored patient as new id <strong>{restoreResult.new_patient_id}</strong>.
+                  Restored as care profile #<strong>{restoreResult.new_patient_id}</strong>.
                   Inserted {totalRestored} rows across {Object.keys(restoreResult.inserted || {}).length} tables.
                   <details className="cfg-details">
                     <summary><ChevronDownIcon size={12} />Per-table breakdown</summary>
                     <ul className="cfg-kv">
                       {Object.entries(restoreResult.inserted || {}).map(([table, count]) => (
-                        <li key={table}>{table}<b>{count}</b></li>
+                        <li key={table}>{BACKUP_LABELS[table] || table.replaceAll('_', ' ')}<b>{count}</b></li>
                       ))}
                     </ul>
                   </details>
@@ -225,7 +234,7 @@ const AdminV2Backup = () => {
               <EmField
                 label="Backup file (.tar.gz)"
                 htmlFor="restore-file-input"
-                hint="Each restore creates a new patient in this account; it does not replace an existing patient. Historical caregivers are matched by username, and unmatched entries are marked as imported. Grant caregiver access and reconnect devices after restoring."
+                hint="Restoring creates a new care profile. Existing profiles are kept. Historical caregivers are matched by username, and unmatched entries are marked as imported. Grant caregiver access and reconnect devices after restoring."
               >
                 <input
                   id="restore-file-input"

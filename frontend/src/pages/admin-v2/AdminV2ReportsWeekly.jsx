@@ -363,7 +363,7 @@ const AdminV2ReportsWeekly = () => {
   const symptoms = data?.symptoms || {};
 
   const body = () => {
-    if (!selectedPatient) return <div className="rpt-empty">Select a patient to see the weekly summary</div>;
+    if (!selectedPatient) return <div className="rpt-empty">Whose weekly summary would you like to see?</div>;
     if (error) return <div className="rpt-error">{error}</div>;
     if (loading && !data) return <div className="rpt-empty">Loading…</div>;
     if (!data) return null;

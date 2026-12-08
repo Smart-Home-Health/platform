@@ -524,8 +524,8 @@ const AdminV2Layout = ({ children }) => {
                   <PatientsIcon size={16} />
                 </div>
                 <div className="admin-v2-patient-selector-details">
-                  <span className="admin-v2-patient-selector-name">Select Patient</span>
-                  <span className="admin-v2-patient-selector-meta">No patient selected</span>
+                  <span className="admin-v2-patient-selector-name">Choose a care profile</span>
+                  <span className="admin-v2-patient-selector-meta">No care profile selected</span>
                 </div>
                 <ChevronRightIcon size={16} className={`admin-v2-patient-selector-arrow ${showPatientDropdown ? 'open' : ''}`} />
               </>
@@ -535,7 +535,7 @@ const AdminV2Layout = ({ children }) => {
           {showPatientDropdown && (
             <div className="admin-v2-patient-dropdown">
               <div className="admin-v2-patient-dropdown-header">
-                <span>Select Patient</span>
+                <span>Choose a care profile</span>
                 {selectedPatient && (
                   <button 
                     className="admin-v2-patient-dropdown-clear"
@@ -558,7 +558,7 @@ const AdminV2Layout = ({ children }) => {
                 {loadingPatients ? (
                   <div className="admin-v2-patient-dropdown-loading">Loading...</div>
                 ) : patients.filter(p => p.is_active).length === 0 ? (
-                  <div className="admin-v2-patient-dropdown-empty">No patients found</div>
+                  <div className="admin-v2-patient-dropdown-empty">No care profiles found</div>
                 ) : (
                   patients.filter(p => p.is_active).map(patient => (
                     <button

@@ -218,7 +218,7 @@ def set_background_patient_id(db: Session, patient_id: int) -> bool:
         DEFAULT_BACKGROUND_PATIENT_SETTING,
         patient_id,
         data_type="integer",
-        description="Patient ID used by background/event-driven work that has no user context",
+        description="Care profile used for background tasks and device events",
     )
 
 
@@ -235,7 +235,7 @@ def set_current_patient(db: Session, patient_id: int) -> bool:
         "current_patient_id", 
         patient_id,  # Pass as integer, save_setting will convert to string
         data_type="integer",
-        description="ID of the currently selected patient for dashboard tracking"
+        description="Care profile selected on the dashboard"
     )
     
     return result

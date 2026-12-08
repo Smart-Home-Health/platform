@@ -351,7 +351,7 @@ const AdminV2Implants = () => {
     return (
       <AdminV2Layout>
         <div className="admin-v2-page">
-          <PatientGate message="Choose a patient to manage implants." />
+          <PatientGate message="Whose implants would you like to manage?" />
         </div>
       </AdminV2Layout>
     );
@@ -433,7 +433,7 @@ const AdminV2Implants = () => {
             <p className="cfg-empty">
               {searchTerm
                 ? 'No implants found matching your search.'
-                : `No ${activeTab} implants found for this patient.`}
+                : `No ${activeTab} implants found in this care profile.`}
             </p>
             {activeTab === 'active' && hasPermission('implants.create') && !searchTerm && (
               <button type="button" className="em-submit" onClick={() => handleOpenModal()}>

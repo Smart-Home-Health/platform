@@ -39,7 +39,7 @@ def save_vital(db: Session, vital_type, value, timestamp=None, notes=None, vital
     if patient_id is None:
         patient = get_or_create_default_patient(db)
         if not patient:
-            logger.warning("No patient exists, cannot save vital")
+            logger.warning("Create a care profile before saving a vital reading")
             return None
         patient_id = patient.id
     
@@ -83,7 +83,7 @@ def save_blood_pressure(db: Session, systolic, diastolic, map_value=None, timest
     if patient_id is None:
         patient = get_or_create_default_patient(db)
         if not patient:
-            logger.warning("No patient exists, cannot save blood pressure as vitals")
+            logger.warning("Create a care profile before saving a blood pressure reading")
             return []
         patient_id = patient.id
     
@@ -119,7 +119,7 @@ def save_temperature(db: Session, body_temp=None, skin_temp=None, timestamp=None
     if patient_id is None:
         patient = get_or_create_default_patient(db)
         if not patient:
-            logger.warning("No patient exists, cannot save temperature as vitals")
+            logger.warning("Create a care profile before saving a temperature reading")
             return []
         patient_id = patient.id
     
@@ -391,7 +391,7 @@ def save_pulse_ox_data(db: Session, spo2, bpm, pa, status=None, motion=None, spo
                 fallback = get_or_create_default_patient(db)
                 patient_id = fallback.id if fallback else None
             if patient_id is None:
-                logger.warning("No patient exists, cannot save pulse ox data")
+                logger.warning("Create a care profile before saving a pulse-ox reading")
                 return None
 
         pulse_ox = PulseOxData(

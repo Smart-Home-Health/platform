@@ -245,7 +245,7 @@ async def get_env_ranges(
     hide them.
     """
     if not _scoped_patient(db, patient_id, account_id):
-        raise HTTPException(status_code=404, detail="Patient not found")
+        raise HTTPException(status_code=404, detail="Care profile not found")
     return _ranges_payload(db, patient_id)
 
 
@@ -258,7 +258,7 @@ async def put_env_ranges(
 ):
     from crud.env_ranges import upsert_patient_env_ranges
     if not _scoped_patient(db, body.patient_id, account_id):
-        raise HTTPException(status_code=404, detail="Patient not found")
+        raise HTTPException(status_code=404, detail="Care profile not found")
     upsert_patient_env_ranges(db, body.patient_id,
                               [r.model_dump() for r in body.ranges],
                               set_by=getattr(current_user, "id", None))

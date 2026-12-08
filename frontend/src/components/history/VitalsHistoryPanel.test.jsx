@@ -76,13 +76,13 @@ describe('VitalsHistoryPanel', () => {
     const { container } = show(false);
     await waitFor(() => expect(container.querySelectorAll('.vh-card').length).toBe(4));
     const labels = [...container.querySelectorAll('.vh-card-label')].map(n => n.textContent.replace('Unknown', ''));
-    expect(labels).toEqual(['Blood pressure', 'SpO₂', 'Heart rate', 'Patient Id']);
+    expect(labels).toEqual(['Blood pressure', 'SpO₂', 'Heart rate', 'Care profile ID']);
   });
 
   it('narrow flags an unrecognised type instead of hiding it', async () => {
     show(false);
     await waitFor(() => expect(screen.getByText('Unknown')).toBeInTheDocument());
-    expect(screen.getByText(/not a\s+recognised measurement/)).toBeInTheDocument();
+    expect(screen.getByText(/not a\s+recognised measurement \(Care profile ID\)/)).toBeInTheDocument();
   });
 
   it('narrow asks per vital type, so a rare vital is not truncated away', async () => {

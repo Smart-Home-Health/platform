@@ -193,8 +193,8 @@ export default function PatientCalendar() {
   }, [canRead, requested, patient, selectedPatient, selectPatient]);
   return <AdminV2Layout>
     {canRead ? patient ? <CalendarWeek key={user.id + '/' + patient.id} patientId={patient.id} />
-      : requested ? <p>{loadingPatients ? 'Loading patient…' : 'Patient unavailable.'}</p>
-        : <PatientGate message="Choose a patient to view their care calendar." />
+      : requested ? <p>{loadingPatients ? 'Loading care profile…' : 'Care profile unavailable.'}</p>
+        : <PatientGate message="Whose care calendar would you like to see?" />
       : hasReadAccess && <p>Calendar access is required.</p>}
   </AdminV2Layout>;
 }

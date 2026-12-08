@@ -233,7 +233,7 @@ function PatientDiaries({ patient }) {
   return <div className="admin-v2-page diary-page">
     {error && !creating && <p className="em-error" role="alert">{error} <button className="cfg-ghost" onClick={() => setReload(n => n + 1)}>Retry</button></p>}
     {!data && !error && <p>Loading diaries…</p>}
-    {data?.diaries.length === 0 && <><p>No diaries for this patient yet.</p>
+    {data?.diaries.length === 0 && <><p>No diaries in this care profile yet.</p>
       {data.can_write && <button className="em-submit" onClick={() => setCreating(true)}>New diary</button>}</>}
     {activeDiary && <DiaryDetail key={activeDiary.id} diary={activeDiary} diaries={data.diaries} patient={patient} base={base}
       canWrite={data.can_write} zone={data.timezone} onSelect={setId} onCreate={() => setCreating(true)} onUpdated={selectSaved} />}
@@ -253,6 +253,6 @@ export default function PatientDiary() {
   return <AdminV2Layout>
     {hasReadAccess && (patient
       ? <PatientDiaries key={`${user?.id}-${patient.id}`} patient={patient} />
-      : requested ? <p>{loadingPatients ? 'Loading patient…' : 'Patient unavailable.'}</p> : <PatientGate />)}
+      : requested ? <p>{loadingPatients ? 'Loading care profile…' : 'Care profile unavailable.'}</p> : <PatientGate />)}
   </AdminV2Layout>;
 }

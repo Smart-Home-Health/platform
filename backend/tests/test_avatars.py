@@ -173,7 +173,9 @@ def test_upload_too_large(admin_client, admin_user):
 
 def test_upload_requires_update_permission(limited_client, admin_user, patient):
     assert _upload(limited_client, f"/api/users/{admin_user.id}", _PNG).status_code == 403
-    assert _upload(limited_client, f"/api/patients/{patient.id}", _PNG).status_code == 403
+    denied = _upload(limited_client, f"/api/patients/{patient.id}", _PNG)
+    assert denied.status_code == 403
+    assert denied.json()["detail"] == "Required permission: Edit Care Profiles"
     assert limited_client.delete(f"/api/users/{admin_user.id}/avatar/photo").status_code == 403
 
 

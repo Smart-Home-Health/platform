@@ -53,14 +53,14 @@ describe('AdminV2Backup', () => {
   it('renders vc sections rather than shadcn cards', async () => {
     await renderPage();
     expect([...document.querySelectorAll('.cfg-title')].map(t => t.textContent))
-      .toEqual(['Export Patient', 'Restore Patient']);
+      .toEqual(['Export care profile', 'Restore care profile']);
     expect(document.querySelector('.tw')).not.toBeInTheDocument();
   });
 
   it('offers only active patients for export', async () => {
     await renderPage();
     const opts = [...document.querySelectorAll('#export-patient option')].map(o => o.textContent);
-    expect(opts).toEqual(['-- Select patient --', 'Eli Carty (MRN MRN-42)']);
+    expect(opts).toEqual(['Choose a care profile', 'Eli Carty (MRN MRN-42)']);
   });
 
   it('blocks export until a patient is chosen, then calls the export endpoint', async () => {
@@ -94,10 +94,10 @@ describe('AdminV2Backup', () => {
       fireEvent.change(document.querySelector('#export-patient'), { target: { value: '5' } });
     });
     apiFetch.mockResolvedValue({
-      ok: false, status: 500, text: async () => JSON.stringify({ detail: 'no such patient' }),
+      ok: false, status: 500, text: async () => JSON.stringify({ detail: 'Care profile not found' }),
     });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Download Backup/i })); });
-    expect(document.querySelector('.em-error')).toHaveTextContent('no such patient');
+    expect(document.querySelector('.em-error')).toHaveTextContent('Care profile not found');
   });
 
   it('restores a chosen file and lists the per-table counts', async () => {
@@ -113,7 +113,7 @@ describe('AdminV2Backup', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Restore From Backup/i })); });
 
     const box = document.querySelector('.em-success');
-    expect(box).toHaveTextContent('Restored patient as new id 12');
+    expect(box).toHaveTextContent('Restored as care profile #12');
     // 8421 + 34 across 2 tables
     expect(box).toHaveTextContent('Inserted 8455 rows across 2 tables');
     expect([...box.querySelectorAll('.cfg-kv li')].map(li => li.textContent))
@@ -135,7 +135,8 @@ describe('AdminV2Backup', () => {
     });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Restore From Backup/i })); });
     expect(screen.getByRole('note')).toHaveTextContent('Reconnect readers before use.');
-    expect(screen.getByRole('status')).toHaveTextContent('Restored patient as new id 12');
+    expect(screen.getByRole('status')).toHaveTextContent('Care profile1');
+    expect(screen.getByRole('status')).toHaveTextContent('Restored as care profile #12');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Restore From Backup/i })).toBeDisabled();
   });
@@ -151,7 +152,7 @@ describe('AdminV2Backup', () => {
         });
       });
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Restore From Backup/i })); });
-      expect(screen.getByRole('alert')).toHaveTextContent('Check the patient list before retrying');
+      expect(screen.getByRole('alert')).toHaveTextContent('Check the care profiles before trying again');
       expect(screen.queryByRole('status')).not.toBeInTheDocument();
       expect(refreshPatients).not.toHaveBeenCalled();
       expect(apiFetch).toHaveBeenCalledOnce();

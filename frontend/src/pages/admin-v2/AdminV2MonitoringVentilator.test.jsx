@@ -327,10 +327,11 @@ describe('the drill-down', () => {
 });
 
 describe('empty states', () => {
-  it('points at Integrations when the patient has no ventilator', async () => {
+  it('points to Integrations when the care profile has no ventilator', async () => {
     daysBody = { has_integration: false, days: [] };
     await renderPage();
-    expect(screen.getByText(/no ventilator integration yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/no ventilator is connected to this care profile yet/i))
+      .toHaveTextContent('Configuration › Integrations');
   });
 
   it('points at the Logs panel when nothing has been parsed', async () => {

@@ -191,7 +191,7 @@ function SubscriptionDialog({ patient, patients, onSelectPatient, loadingPatient
       {patientId && !data && !error && <p role="status">Loading subscriptions…</p>}
       {data && !person && <p>{subscriberId != null
         ? `This user’s subscription is unavailable for ${patientLabel(patient)}.`
-        : 'No eligible subscribers for this patient.'}</p>}
+        : 'No one with access to this care profile can subscribe yet.'}</p>}
       {person && <>
         {subscriberId == null && data.can_manage && <EmField label="Subscriber" htmlFor="cal-subscriber">
           <EmSelect id="cal-subscriber" value={userId} disabled={busy} onChange={e => selectPerson(e.target.value)}>
@@ -215,7 +215,7 @@ function SubscriptionDialog({ patient, patients, onSelectPatient, loadingPatient
           {person.subscribed && <p><strong>Calendar password active.</strong> Replace it if you need a new password.</p>}
         </>}
         <PhoneSetup />
-        <p className="em-hint">Removing the caregiver’s patient access stops future updates. Downloaded events may remain on the phone.</p>
+        <p className="em-hint">Calendar updates stop if the caregiver loses access to this care profile. Downloaded events may remain on the phone.</p>
         {notice && <p className="em-success" role="status">{notice}</p>}
         <div className="em-footer">
           {issued ? <button type="button" className="em-submit" onClick={onClose}>Done</button>

@@ -393,7 +393,7 @@ const AdminV2Vitals = () => {
     <AdminV2Layout>
       <div className="admin-v2-page">
         {!selectedPatient ? (
-          <PatientGate message="Choose a patient to view their vitals history." />
+          <PatientGate message="Whose vital sign history would you like to see?" />
         ) : (
           renderHistoryView()
         )}

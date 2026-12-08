@@ -51,7 +51,7 @@ const AdminV2Monitoring = () => {
 
   const renderContent = () => {
     if (!selectedPatient) {
-      return <PatientGate message="Choose a patient to view monitoring alerts and history." />;
+      return <PatientGate message="Whose monitoring alerts and history would you like to see?" />;
     }
 
     if (isTimelineView) {

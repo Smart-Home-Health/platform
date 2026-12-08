@@ -381,7 +381,7 @@ async def list_patient_mqtt_entities(
         Patient.account_id == account_id,
     ).first()
     if not patient:
-        raise HTTPException(status_code=404, detail="Patient not found")
+        raise HTTPException(status_code=404, detail="Care profile not found")
 
     mqtt_integration = _get_or_create_mqtt_integration(db)
     pi = (
@@ -462,7 +462,7 @@ async def update_mqtt_patient_config(
         Patient.account_id == account_id,
     ).first()
     if not patient:
-        raise HTTPException(status_code=404, detail="Patient not found")
+        raise HTTPException(status_code=404, detail="Care profile not found")
     mqtt_integration = _get_or_create_mqtt_integration(db)
     pi = (
         db.query(PatientIntegration)
@@ -514,7 +514,7 @@ async def update_mqtt_patient_config(
                 from models.readers import Reader
                 reader_ids = [r.id for r in db.query(Reader).filter(
                     Reader.patient_id == patient_id).all()]
-                patient_name = f"{patient.first_name} {patient.last_name}".strip() or f"Patient {patient_id}"
+                patient_name = f"{patient.first_name} {patient.last_name}".strip()
                 await asyncio.to_thread(remove_mqtt_discovery_for_patient,
                                         client, patient_id, patient_name, reader_ids)
     except Exception as e:

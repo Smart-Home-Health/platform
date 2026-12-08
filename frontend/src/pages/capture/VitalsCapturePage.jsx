@@ -58,8 +58,8 @@ export default function VitalsCapturePage() {
         </header>
         <p className="vc-progress-hint" style={{ padding: '2rem 1rem' }}>
           {patients.length === 0
-            ? 'No patients available.'
-            : 'Pick a patient under More to start capturing.'}
+            ? 'No care profiles available.'
+            : 'Choose a care profile under More to start recording vitals.'}
         </p>
         <div className="vc-footer" />
         <CaptureTabBar patients={patients} selectedPatient={null}

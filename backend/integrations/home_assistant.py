@@ -34,7 +34,7 @@ from .registry import register
 class HomeAssistantIntegration(BaseIntegration):
     slug = "home_assistant"
     name = "Home Assistant"
-    description = "Ingest selected Home Assistant entities as patient vitals or environmental observations"
+    description = "Use selected Home Assistant sensors to record vitals or room conditions"
     auth_type = "none"
     supported_vitals = [
         VitalType.SPO2.value,

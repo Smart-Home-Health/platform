@@ -27,7 +27,7 @@ import '../../../components/vc/entity-card.css';
 import '../settings/settings-page.css';
 
 export default function PatientGate({
-  message = 'Choose a patient to view this page.',
+  message = 'Choose whose information you would like to see.',
   icon = null,
   children = null,
 }) {
@@ -42,17 +42,17 @@ export default function PatientGate({
   if (!gated) return children;
 
   if (loadingPatients) {
-    return <p className="cfg-loading">Loading patients...</p>;
+    return <p className="cfg-loading">Loading care profiles…</p>;
   }
 
   return (
     <>
       <div className="cfg-nopatient">
         {icon}
-        <h2>Select a Patient</h2>
+        <h2>Choose a care profile</h2>
         <p>{message}</p>
         <button type="button" className="em-submit" onClick={() => setShowPicker(true)}>
-          Select Patient
+          Choose a care profile
         </button>
       </div>
       {showPicker && (

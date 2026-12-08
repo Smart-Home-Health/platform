@@ -18,6 +18,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import AdminV2Layout from './AdminV2Layout';
+import CreateCareProfileDialog from './directory/CreateCareProfileDialog';
+import { useAdminPatient } from '../../contexts/AdminPatientContext';
 import { useAuth } from '../../contexts/AuthContext';
 import {
   PatientsIcon,
@@ -52,6 +54,9 @@ const calculateAge = (dob) => {
 
 const AdminV2Dashboard = () => {
   const { hasReadAccess, user } = useAuth();
+  const { refreshPatients } = useAdminPatient();
+  const canCreateProfile = hasReadAccess && (user?.is_system_admin || user?.permissions?.includes('patients.create'));
+  const [creatingProfile, setCreatingProfile] = useState(false);
   const [patients, setPatients] = useState([]);
   const [summary, setSummary] = useState({
     total_patients: 0,
@@ -139,7 +144,7 @@ const AdminV2Dashboard = () => {
           credentials: 'include'
         });
         if (!response.ok) {
-          throw new Error('Failed to fetch patients');
+          throw new Error('Could not load care profiles.');
         }
         const patientList = await response.json();
         // Normalize to dashboard shape (name, status, due_counts)
@@ -223,13 +228,13 @@ const AdminV2Dashboard = () => {
 
         {/* Section Header */}
         <div className="admin-v2-section-header">
-          <h2 className="admin-v2-section-title">All Patients ({patients.length})</h2>
+          <h2 className="admin-v2-section-title">All care profiles ({patients.length})</h2>
         </div>
 
         {/* Loading State */}
         {loading && (
           <div className="admin-v2-loading">
-            <p>Loading patients...</p>
+            <p>Loading care profiles…</p>
           </div>
         )}
 
@@ -237,12 +242,27 @@ const AdminV2Dashboard = () => {
         {!loading && patients.length === 0 && !error && (
           <div className="admin-v2-empty-state">
             <PatientsIcon size={48} />
-            <h3>No patients yet</h3>
-            <p>Add your first patient to get started</p>
-            <Link to="/care/patients/create" className="em-submit">
-              <PlusIcon size={16} /> Add Patient
-            </Link>
+            <h3>{canCreateProfile ? 'No care profiles yet' : 'No care profiles available'}</h3>
+            {canCreateProfile && (
+              <>
+                <p>Add a care profile for yourself or someone you support.</p>
+                <button type="button" className="em-submit" onClick={() => setCreatingProfile(true)}>
+                  <PlusIcon size={16} /> Add care profile
+                </button>
+              </>
+            )}
           </div>
+        )}
+
+        {creatingProfile && canCreateProfile && (
+          <CreateCareProfileDialog
+            open
+            onOpenChange={setCreatingProfile}
+            onCreated={() => {
+              refreshPatients();
+              fetchDashboardData();
+            }}
+          />
         )}
 
         {cameraModalPatient && (

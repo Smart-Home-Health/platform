@@ -47,7 +47,7 @@ function Fact({ label, value, unit, due = false }) {
 export default function EquipmentList({ items, loading, error, onReceive, onOpen, onChange }) {
   if (error) return <div className="em-error">{error}</div>;
   if (loading) return <div className="ld-dose-empty">Loading supplies…</div>;
-  if (!items.length) return <div className="ld-dose-empty">No supplies for this patient</div>;
+  if (!items.length) return <div className="ld-dose-empty">No supplies added yet</div>;
 
   return (
     <ul className="eq-list">

@@ -542,7 +542,7 @@ export function PatientDayTimeline({ patient: selectedPatient, diaryPath, diaryE
   /* ---------------- render ---------------- */
 
   if (!selectedPatient) {
-    return <div className="mtl"><p className="mtl-empty">Select a patient to see their day.</p></div>;
+    return <div className="mtl"><p className="mtl-empty">Whose day would you like to see?</p></div>;
   }
 
   const onToday = selectedDay === today;

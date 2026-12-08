@@ -86,13 +86,13 @@ class MQTTIntegration(BaseIntegration):
         return {
             "type": "object",
             "properties": {
-                "enabled": {"type": "boolean", "description": "Enable MQTT for this patient"},
+                "enabled": {"type": "boolean", "description": "Enable MQTT for this care profile"},
                 "sections": {
                     "type": "object",
                     "description": "Per-section permission: get, set, both, or off",
                     "additionalProperties": {"type": "string", "enum": SECTION_PERMISSION_CHOICES},
                 },
-                "base_topic_override": {"type": ["string", "null"], "description": "Override base topic for this patient"},
+                "base_topic_override": {"type": ["string", "null"], "description": "Override the base topic for this care profile"},
                 "topic_overrides": {
                     "type": "object",
                     "properties": {

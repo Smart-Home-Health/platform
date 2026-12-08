@@ -188,7 +188,7 @@ async def create_patient_integration(
         Patient.account_id == account_id
     ).first()
     if not patient:
-        raise HTTPException(status_code=404, detail="Patient not found")
+        raise HTTPException(status_code=404, detail="Care profile not found")
     
     # Get or create integration in DB
     integration = _get_or_create_integration(db, data.integration_slug)
@@ -204,7 +204,7 @@ async def create_patient_integration(
     if existing:
         raise HTTPException(
             status_code=400, 
-            detail="Integration already configured for this patient"
+            detail="This connection is already set up for this care profile"
         )
     
     now = datetime.utcnow()
@@ -263,7 +263,7 @@ async def update_patient_integration(
     ).first()
     
     if not patient_integration:
-        raise HTTPException(status_code=404, detail="Patient integration not found")
+        raise HTTPException(status_code=404, detail="Connection not found for this care profile")
     
     patient_integration.settings = settings
     patient_integration.updated_at = datetime.utcnow()
@@ -307,7 +307,7 @@ async def delete_patient_integration(
     ).first()
     
     if not patient_integration:
-        raise HTTPException(status_code=404, detail="Patient integration not found")
+        raise HTTPException(status_code=404, detail="Connection not found for this care profile")
     
     patient_integration.is_enabled = False
     patient_integration.updated_at = datetime.utcnow()
@@ -337,7 +337,7 @@ async def permanently_delete_patient_integration(
     ).first()
 
     if not row:
-        raise HTTPException(status_code=404, detail="Patient integration not found")
+        raise HTTPException(status_code=404, detail="Connection not found for this care profile")
 
     db.execute(text("DELETE FROM integration_devices WHERE patient_integration_id = :id"), {"id": integration_id})
     db.execute(text("DELETE FROM patient_integrations WHERE id = :id"), {"id": integration_id})
@@ -375,7 +375,7 @@ async def connect_integration(
     ).first()
 
     if not patient_integration:
-        raise HTTPException(status_code=404, detail="Patient integration not found")
+        raise HTTPException(status_code=404, detail="Connection not found for this care profile")
 
     slug = patient_integration.integration.slug
     integration_class = get_integration(slug)
@@ -444,7 +444,7 @@ async def start_oauth_flow(
     ).first()
     
     if not patient_integration:
-        raise HTTPException(status_code=404, detail="Patient integration not found")
+        raise HTTPException(status_code=404, detail="Connection not found for this care profile")
     
     slug = patient_integration.integration.slug
     integration_class = get_integration(slug)
@@ -519,7 +519,7 @@ async def oauth_callback(
     ).first()
     
     if not patient_integration:
-        raise HTTPException(status_code=404, detail="Patient integration not found")
+        raise HTTPException(status_code=404, detail="Connection not found for this care profile")
     
     slug = patient_integration.integration.slug
     integration_class = get_integration(slug)
@@ -594,7 +594,7 @@ async def sync_integration(
     ).first()
     
     if not patient_integration:
-        raise HTTPException(status_code=404, detail="Active patient integration not found")
+        raise HTTPException(status_code=404, detail="No active connection found for this care profile")
     
     slug = patient_integration.integration.slug
     integration_class = get_integration(slug)
@@ -751,7 +751,7 @@ async def list_integration_devices(
     ).first()
     
     if not patient_integration:
-        raise HTTPException(status_code=404, detail="Patient integration not found")
+        raise HTTPException(status_code=404, detail="Connection not found for this care profile")
     
     devices = db.query(IntegrationDevice).filter(
         IntegrationDevice.patient_integration_id == integration_id
@@ -782,7 +782,7 @@ async def discover_devices(
     ).first()
     
     if not patient_integration:
-        raise HTTPException(status_code=404, detail="Active patient integration not found")
+        raise HTTPException(status_code=404, detail="No active connection found for this care profile")
     
     slug = patient_integration.integration.slug
     integration_class = get_integration(slug)
@@ -992,7 +992,7 @@ async def subscribe_withings_webhook(
     ).first()
 
     if not patient_integration:
-        raise HTTPException(status_code=404, detail="Active patient integration not found")
+        raise HTTPException(status_code=404, detail="No active connection found for this care profile")
 
     if patient_integration.integration.slug != "withings":
         raise HTTPException(status_code=400, detail="Webhook subscription only available for Withings")

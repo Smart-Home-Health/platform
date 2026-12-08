@@ -125,7 +125,7 @@ export default function LoginPage() {
     <AuthShell>
       <div className="au-eyebrow">Access Control</div>
       <h2 className="au-title">Unlock Care Record</h2>
-      <p className="au-subtitle">Enter the account password for full access to patient data and settings.</p>
+      <p className="au-subtitle">Enter the account password for full access to care records and settings.</p>
 
       <form onSubmit={handleUnlockAndContinue} className="au-form">
         {error && <div className="au-error">{error}</div>}
@@ -171,7 +171,7 @@ export default function LoginPage() {
         >
           Continue in quick entry <ChevronRightIcon size={16} />
         </button>
-        <div className="au-quick-caps"><LockIcon size={13} /> Record only · Patient data locked</div>
+        <div className="au-quick-caps"><LockIcon size={13} /> Record only · Care records locked</div>
       </div>
 
       <div className="au-footer">

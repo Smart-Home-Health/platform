@@ -4,7 +4,8 @@ Smart Home Health is a home‑care monitoring system for families and caregivers
 need to track the health and daily care of a loved one. It brings medications,
 vitals, equipment, nutrition, scheduling, and clinical records together in one place,
 with a focus on being simple to set up and use while still able to grow into more
-complex care situations (multiple patients, ventilator monitoring, EHR ingest).
+complex care needs, from supporting several people at home to monitoring a ventilator
+or importing health records.
 
 Built with a modern web stack — **FastAPI + React (Vite), backed by PostgreSQL /
 TimescaleDB** — and an event‑driven backend that fans real‑time updates out to the
@@ -22,14 +23,14 @@ browser over WebSockets and bridges to MQTT / home‑automation systems.
 - **Medications** — schedules, administration logging, adherence history, and overdue/
   grace‑period handling
 - **Care tasks** — categorized recurring tasks with scheduling and completion logs
-- **Care calendar** — appointments, linked nursing shifts and time-based caregiver assignments in one patient calendar
+- **Care calendar** — appointments, linked nursing shifts and time-based caregiver assignments in one calendar for each care profile
 - **Equipment & DME** — equipment tracking with change logs, plus durable medical
   equipment (DME) shipment tracking and alerts
 - **Nutrition** — intake, output, goals, and scheduled targets
 - **Symptoms** — symptom logging over time
 
 **Clinical records**
-- **Diagnoses, implants, and providers** per patient
+- **Diagnoses, implants, and providers** for each care profile
 - **Lab & imaging results** ingested from EHRs (see FHIR / Epic below)
 
 **Monitoring & alerts**
@@ -39,11 +40,11 @@ browser over WebSockets and bridges to MQTT / home‑automation systems.
 - **Reports** — overnight, weekly, and day‑over‑day summaries
 
 **Platform**
-- **Multi‑patient and multi‑business** support
-- **MCP tools for agents** to manage a patient’s medication plan, care calendar, providers, and account business directory through Keywright.
+- Support for **multiple care profiles and businesses**
+- **MCP tools for agents** to manage medications, calendars, and providers for a care profile, along with the account’s shared business directory through Keywright.
   [Setup and agent workflows](addon/DOCS.md#calendar-and-medication-plan-tools-for-keywright)
 - **Role‑based access control** — users, roles, and fine‑grained permissions
-- **Patient backup & restore** of care records and stored attachments, with
+- **Care profile backup & restore** of care records and stored attachments, with
   relationship remapping and attachment integrity checks. See the
   [backup guide](backend/BACKUP.md) for scope and migration requirements.
 - **Modern responsive web UI**, accessible from a phone or other LAN device
@@ -58,7 +59,7 @@ Third‑party data sources self‑register through an integration registry and a
 under **Settings → Integrations** in the web UI:
 
 - **Epic / FHIR R4 (EHR)** — _experimental / work in progress._ Pulls blood work
-  (lab Observations) and imaging narratives via the SMART‑on‑FHIR patient‑access API.
+  (lab Observations) and imaging narratives through the SMART‑on‑FHIR API with the person’s authorization.
   Internal vital/unit types are mapped to standard **LOINC** and **UCUM** codes
   ("FHIR at the edges, native core"). The connector is built but not yet validated
   against a live Epic endpoint.
@@ -168,8 +169,9 @@ docker compose exec backend alembic upgrade head
 
 1. Open the web app (http://localhost:8000 for the single‑image run, or
    http://localhost:5173 in dev) and sign in (or create the first user).
-2. Add a patient and configure alert thresholds under Settings.
-3. Start recording vitals manually, or connect a device/integration.
+2. Open **Configuration → Directory → Care profiles** to review the profile created during setup.
+   Choose **Add care profile** to track care for someone else.
+3. Review the alert thresholds in Settings, then start recording vitals manually or connect a device.
 
 ### Recording vitals
 
@@ -181,9 +183,9 @@ docker compose exec backend alembic upgrade head
 
 ### Care calendar
 
-Open **Care → Calendar** for a patient, select a day and tap the floating **+** to add an entry. Use **Appointment** for a visit, **Nursing shift** to link a nurse’s user profile, or **Care assignment** to give someone specific care categories. Entries can repeat daily or on selected weekdays. For an overnight shift, set the end on the following date.
+Open **Care → Calendar** for a care profile, select a day and tap the floating **+** to add an entry. Use **Appointment** for a visit, **Nursing shift** to link a nurse’s user profile, or **Care assignment** to give someone specific care categories. Entries can repeat daily or on selected weekdays. For an overnight shift, set the end on the following date.
 
-The nurse picker lists active account administrators and users with care access to the selected patient. Grant the nurse access from their user profile if they need to appear in the picker.
+The nurse picker lists active account administrators and users with access to the selected care profile. Grant the nurse access from their user profile if they need to appear in the picker.
 
 For example, assign morning medications to Natasha and morning care tasks to John, then create an evening medication assignment for John. At a handoff, the next window takes effect at its start time. For overlapping windows, an individual task category takes precedence over all care tasks. Among equally specific windows, a one-time entry takes precedence over a repeating entry, then the latest start wins.
 
@@ -191,20 +193,20 @@ For school or nursing hours, select the nutrition or task categories handled the
 
 The calendar API exposes the responsible user at a specified instant through `GET /api/patients/{patient_id}/calendar/responsibility`.
 
-Agents can use the configured MCP endpoint to create, edit, and delete appointments, nursing shifts, and care assignments. `get_calendar` returns the patient, calendar entries, eligible caregivers, care categories, and the revision needed for a write. Editing or deleting a recurring entry affects its whole series. [MCP setup and calendar tools](addon/DOCS.md#calendar-and-medication-plan-tools-for-keywright)
+Agents can use the configured MCP endpoint to create, edit, and delete appointments, nursing shifts, and care assignments. `get_calendar` returns the care profile, calendar entries, eligible caregivers, care categories, and the revision needed for a write. Editing or deleting a recurring entry affects its whole series. [MCP setup and calendar tools](addon/DOCS.md#calendar-and-medication-plan-tools-for-keywright)
 
 #### Subscribe a nurse’s calendar app
 
-Open Health Hub over HTTPS. Under **Configuration → Directory → Users**, open the nurse’s profile and choose **iCal subscriptions**. Select the patient and choose **Create calendar password**. Nurses can also open **iCal subscriptions** from the navigation menu to set up their own phones. The password is shown once and grants read-only access to that patient’s feed. Give the nurse the HTTPS calendar URL, generated username and password. Older link-only subscriptions need to be set up again.
+Open Health Hub over HTTPS. Under **Configuration → Directory → Users**, open the nurse’s profile and choose **iCal subscriptions**. Select the care profile and choose **Create calendar password**. Nurses can also open **iCal subscriptions** from the navigation menu to set up their own phones. The password is shown once and grants read-only access to that profile’s feed. Give the nurse the HTTPS calendar URL, generated username and password. Older link-only subscriptions need to be set up again.
 
 - **iPhone** — In **Settings → Apps → Calendar → Calendar Accounts**, tap **Add Account → Other → Add Subscribed Calendar**. Paste the HTTPS calendar URL into **Server**, tap **Next**, enter the calendar username and password when prompted, then save. Events appear in Apple Calendar. [Apple’s calendar account guide](https://support.apple.com/guide/iphone/ipha0d932e96/ios)
 - **Android with Google Calendar** — Open **ICSx⁵**, tap **+**, enter the URL and credentials, and save the subscription. In the Google Calendar app, open the menu and turn on the calendar name you chose in ICSx⁵. ICSx⁵ handles refreshes on the phone. Google Calendar’s web **From URL** option accepts public feeds. [ICSx⁵ setup](https://icsx5.bitfire.at/usage/) · [Google Calendar subscriptions](https://support.google.com/calendar/answer/37100?hl=en)
 
-The feed includes the patient’s appointments and the nurse’s own shifts and care assignments. A one-time event appears when it is underway or starts within the next 14 days. For example, you can book a visit six months ahead in Health Hub, and the nurse will see it on the first refresh inside that two-week window. A recurring series first appears when an occurrence falls in the window. The calendar app can then show later repeats, up to two years ahead or the series end date.
+The feed includes appointments for that care profile and the nurse’s own shifts and care assignments. A one-time event appears when it is underway or starts within the next 14 days. For example, you can book a visit six months ahead in Health Hub, and the nurse will see it on the first refresh inside that two-week window. A recurring series first appears when an occurrence falls in the window. The calendar app can then show later repeats, up to two years ahead or the series end date.
 
 Use an HTTPS address the nurse’s phone can reach, with a certificate the phone trusts. From Home Assistant’s sidebar or an HTTP LAN preview, enter your HTTPS reverse-proxy address. To expose only the feed, forward `/api/calendar-feed/care.ics` to the app’s IP and port. Pass the `Authorization` header through to Health Hub and disable shared caching for this route. A browser-based proxy sign-in page would interrupt the phone’s background refresh.
 
-To replace a lost password or revoke a calendar login, return to **iCal subscriptions**. Deactivating the nurse or removing their patient access also stops future downloads. Calendar apps may keep events already on the phone.
+To replace a lost password or revoke a calendar login, return to **iCal subscriptions**. Deactivating the nurse or removing their access to the care profile also stops future downloads. Calendar apps may keep events already on the phone.
 
 ### Device integration via MQTT
 

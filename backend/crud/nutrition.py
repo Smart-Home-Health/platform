@@ -477,7 +477,7 @@ def create_nutrition_intake(db: Session, intake_data: dict, patient_id: int = No
         if not patient_id:
             active_patient = db.query(Patient).filter(Patient.is_active == True).first()
             if not active_patient:
-                raise ValueError("No active patient found")
+                raise ValueError("No active care profile found")
             patient_id = active_patient.id
         
         _linked_intake_schedule(db, patient_id, intake_data.get('schedule_id'), intake_data.get('scheduled_time'))

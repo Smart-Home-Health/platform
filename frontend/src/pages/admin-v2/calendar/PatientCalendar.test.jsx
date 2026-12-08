@@ -145,7 +145,7 @@ describe('Care calendar', () => {
     first.unmount();
     context.read = true;
     mount('/care/calendar?patient=42');
-    expect(screen.getByText('Patient unavailable.')).toBeVisible();
+    expect(screen.getByText('Care profile unavailable.')).toBeVisible();
     expect(loadCalendar).not.toHaveBeenCalled();
   });
 

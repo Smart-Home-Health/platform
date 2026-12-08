@@ -30,7 +30,7 @@ export function PermissionSelector({ permissionsByCategory, selectedIds, onToggl
     <div className="cfg-perms">
       {categories.map(([category, perms]) => (
         <div key={category} className="cfg-perm-group">
-          <h4 className="cfg-perm-cat">{category}</h4>
+          <h4 className="cfg-perm-cat">{category === 'patients' ? 'Care profiles' : category}</h4>
           <div className="cfg-perm-row">
             {perms.map(perm => {
               const isSelected = selectedIds.includes(perm.id);

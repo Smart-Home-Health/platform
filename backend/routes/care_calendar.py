@@ -38,10 +38,10 @@ router = APIRouter(prefix='/api/patients/{patient_id}/calendar', tags=['Care cal
 def calendar_access(patient_id: int, db: Session = Depends(get_db), user=Depends(get_current_user),
                     account_id=Depends(get_current_account_id)):
     if user.account_id != account_id:
-        raise HTTPException(404, 'Patient not found')
+        raise HTTPException(404, 'Care profile not found')
     read, write = allowed_calendar_access(db, patient_id, user)
     if not read:
-        raise HTTPException(404, 'Patient not found')
+        raise HTTPException(404, 'Care profile not found')
     return write
 
 

@@ -164,7 +164,7 @@ export default function AdminV2Connections() {
         `${API_BASE_URL}/api/integrations/patient/${patientId}?include_disabled=true`,
         { credentials: 'include' }
       );
-      if (!patientRes.ok) throw new Error('Failed to fetch patient integrations');
+      if (!patientRes.ok) throw new Error('Could not load connections for this care profile.');
       const patient = await patientRes.json();
       setPatientIntegrations(patient);
     } catch (err) {
@@ -633,7 +633,7 @@ export default function AdminV2Connections() {
   if (loadingPatients) {
     return (
       <AdminV2Layout>
-        <div className="admin-v2-loading">Loading patients...</div>
+        <div className="admin-v2-loading">Loading care profiles…</div>
       </AdminV2Layout>
     );
   }
@@ -657,7 +657,7 @@ export default function AdminV2Connections() {
         <div className="admin-v2-page">
           <PatientGate
             icon={<LinkIcon size={48} />}
-            message="Choose a patient to manage their connections."
+            message="Whose connections would you like to manage?"
           />
         </div>
       </AdminV2Layout>
@@ -935,7 +935,7 @@ export default function AdminV2Connections() {
             {addStep === 'select-camera' ? (
               <>
                 <p className="ec-detail-label">
-                  Choose which camera covers this patient. You can change this later from the integration settings.
+                  Choose a camera for this care profile. You can change it later in the connection settings.
                 </p>
                 {discoveredCameras.length === 0 ? (
                   <p className="ec-detail-label">No cameras were discovered on this Frigate instance.</p>

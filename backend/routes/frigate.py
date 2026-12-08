@@ -120,7 +120,7 @@ def _get_active_frigate(
         .first()
     )
     if not pi:
-        raise HTTPException(status_code=404, detail="Frigate integration not configured for this patient")
+        raise HTTPException(status_code=404, detail="Frigate is not set up for this care profile")
     return pi
 
 
@@ -273,7 +273,7 @@ async def get_live(
 
     camera = client.selected_camera()
     if not camera:
-        raise HTTPException(status_code=400, detail="No camera selected for this patient")
+        raise HTTPException(status_code=400, detail="Choose a camera for this care profile")
 
     if client.addon_slug:
         path = f"/api/integrations/frigate/patient/{patient_id}"
@@ -305,7 +305,7 @@ async def camera_preview(
     client = _make_client(_get_active_frigate(db, patient_id, account_id))
     camera = client.selected_camera()
     if not camera:
-        raise HTTPException(400, "No camera selected for this patient")
+        raise HTTPException(400, "Choose a camera for this care profile")
     snapshot = request.url.path.endswith("/snapshot.jpg")
     url = (client.get_snapshot_url(camera) if snapshot else
            f"{client.base_url_public()}/api/{quote(camera, safe='')}?fps=5&height=720")
@@ -353,7 +353,7 @@ async def live_playlist(
     client = _make_client(pi)
     camera = client.selected_camera()
     if not camera:
-        raise HTTPException(status_code=400, detail="No camera selected for this patient")
+        raise HTTPException(status_code=400, detail="Choose a camera for this care profile")
 
     if client.addon_slug:
         raise HTTPException(404, "This connection uses the MJPEG preview.")
@@ -459,7 +459,7 @@ async def live_probe(
     client = _make_client(pi)
     camera = client.selected_camera()
     if not camera:
-        raise HTTPException(status_code=400, detail="No camera selected for this patient")
+        raise HTTPException(status_code=400, detail="Choose a camera for this care profile")
 
     from urllib.parse import quote as _q
     url = f"{client.base_url_public()}/api/go2rtc/api/streams?src={_q(camera)}"
@@ -511,7 +511,7 @@ async def download_clip(
     client = _make_client(pi)
     camera = client.selected_camera()
     if not camera:
-        raise HTTPException(status_code=400, detail="No camera selected for this patient")
+        raise HTTPException(status_code=400, detail="Choose a camera for this care profile")
 
     upstream = client.get_clip_url(camera, start, end)
     filename = f"{camera}_{start}-{end}.mp4"
@@ -559,7 +559,7 @@ async def get_clip_status(
     client = _make_client(pi)
     camera = client.selected_camera()
     if not camera:
-        raise HTTPException(status_code=400, detail="No camera selected for this patient")
+        raise HTTPException(status_code=400, detail="Choose a camera for this care profile")
 
     path = _clip_path(patient_id, camera, start, end)
     if path.exists():
@@ -589,7 +589,7 @@ async def save_clip(
     client = _make_client(pi)
     camera = client.selected_camera()
     if not camera:
-        raise HTTPException(status_code=400, detail="No camera selected for this patient")
+        raise HTTPException(status_code=400, detail="Choose a camera for this care profile")
 
     path = _clip_path(patient_id, camera, start, end)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -645,7 +645,7 @@ async def get_clip_file(
     client = _make_client(pi)
     camera = client.selected_camera()
     if not camera:
-        raise HTTPException(status_code=400, detail="No camera selected for this patient")
+        raise HTTPException(status_code=400, detail="Choose a camera for this care profile")
 
     path = _clip_path(patient_id, camera, start, end)
     if not path.exists():
@@ -673,7 +673,7 @@ async def delete_clip(
     client = _make_client(pi)
     camera = client.selected_camera()
     if not camera:
-        raise HTTPException(status_code=400, detail="No camera selected for this patient")
+        raise HTTPException(status_code=400, detail="Choose a camera for this care profile")
     path = _clip_path(patient_id, camera, start, end)
     if path.exists():
         path.unlink()

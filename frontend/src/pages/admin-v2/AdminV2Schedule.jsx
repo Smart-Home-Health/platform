@@ -236,10 +236,10 @@ const AdminV2Schedule = ({ category }) => {
           <DailySchedule key={`${patient.id}-${category || 'all'}`} patient={patient} category={category} />
         ) : (
           <div className="cfg-nopatient">
-            <h2>Select a Patient</h2>
-            <p>Choose a patient to view their daily schedule</p>
+            <h2>Choose a care profile</h2>
+            <p>Whose schedule would you like to see?</p>
             <button type="button" className="em-submit" onClick={() => setShowPatientModal(true)}>
-              Select Patient
+              Choose a care profile
             </button>
           </div>
         )}
@@ -1785,7 +1785,7 @@ export function DailySchedule({ patient: selectedPatient, category, onChange, re
               prnMedsLoading ? (
                 <p className="sch-empty">Loading PRN medications…</p>
               ) : prnMeds.length === 0 ? (
-                <p className="sch-empty">No PRN (as-needed) medications for this patient.</p>
+                <p className="sch-empty">No as-needed (PRN) medications in this care profile.</p>
               ) : (
                 <div className="cfg-picklist">
                   {prnMeds.map(med => (
@@ -1830,7 +1830,7 @@ export function DailySchedule({ patient: selectedPatient, category, onChange, re
               prnCareTasksLoading ? (
                 <p className="sch-empty">Loading care tasks…</p>
               ) : prnCareTasks.length === 0 ? (
-                <p className="sch-empty">No active care tasks for this patient.</p>
+                <p className="sch-empty">No active care tasks in this care profile.</p>
               ) : (
                 <div>
                   {groupCareTasksByCategory(prnCareTasks).map(group => (

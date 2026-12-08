@@ -333,7 +333,7 @@ const AdminV2Providers = () => {
   if (loadingPatients) {
     return (
       <AdminV2Layout>
-        <div className="admin-v2-loading">Loading patients...</div>
+        <div className="admin-v2-loading">Loading care profiles…</div>
       </AdminV2Layout>
     );
   }
@@ -374,7 +374,7 @@ const AdminV2Providers = () => {
               <div className="ec-empty">
                 {searchTerm
                   ? 'No providers match your search.'
-                  : `No ${activeTab} providers for this patient.`}
+                  : `No ${activeTab} providers in this care profile.`}
               </div>
             ) : (
               <div className="ec-grid">
@@ -407,8 +407,8 @@ const AdminV2Providers = () => {
         ) : (
           <div className="admin-v2-placeholder-page">
             <UsersIcon size={64} />
-            <h2>Select a Patient</h2>
-            <p>Choose a patient to view and manage their care team.</p>
+            <h2>Choose a care profile</h2>
+            <p>Whose care team would you like to manage?</p>
           </div>
         )}
 

@@ -188,7 +188,7 @@ def _load_patient_integration(
         PatientIntegration.is_enabled == True,
     ).first()
     if not pi:
-        raise HTTPException(status_code=404, detail="Active patient integration not found")
+        raise HTTPException(status_code=404, detail="No active connection found for this care profile")
     return pi
 
 
@@ -673,7 +673,7 @@ async def vent_day(
     from the dictionary). Suffix='N' (single sample) is summarised separately
     from percentile suffixes."""
     if not _vent_integration_id(db, patient_id, account_id):
-        raise HTTPException(status_code=404, detail="No ventilator integration for patient")
+        raise HTTPException(status_code=404, detail="No ventilator connection found for this care profile")
 
     day, start, end = _vent_day_bounds(db, patient_id, date)
 
@@ -926,7 +926,7 @@ def _vent_patient_or_404(db: Session, patient_id: int, account_id):
         q = q.filter((Patient.account_id == account_id) | (Patient.account_id.is_(None)))
     patient = q.first()
     if not patient:
-        raise HTTPException(status_code=404, detail="Patient not found")
+        raise HTTPException(status_code=404, detail="Care profile not found")
     return patient
 
 

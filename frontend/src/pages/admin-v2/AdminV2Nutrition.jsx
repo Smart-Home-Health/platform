@@ -556,7 +556,7 @@ const AdminV2Nutrition = () => {
   if (loadingPatients) {
     return (
       <AdminV2Layout>
-        <div className="admin-v2-loading">Loading patients...</div>
+        <div className="admin-v2-loading">Loading care profiles…</div>
       </AdminV2Layout>
     );
   }
@@ -574,10 +574,10 @@ const AdminV2Nutrition = () => {
         {!selectedPatient ? (
           <div className="cfg-nopatient">
             <NutritionIcon size={48} />
-            <h2>No Patient Selected</h2>
-            <p>Please select a patient to manage nutrition and output tracking.</p>
+            <h2>No care profile selected</h2>
+            <p>Choose a care profile to track nutrition and output.</p>
             <button type="button" className="em-submit" onClick={() => setShowPatientModal(true)}>
-              Select Patient
+              Choose a care profile
             </button>
           </div>
         ) : (

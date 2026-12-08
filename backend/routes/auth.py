@@ -352,7 +352,7 @@ def first_run_setup(
         date_of_birth=dt(1900, 1, 1),
         medical_record_number=f"DEFAULT-{account.id}",
         is_active=True,
-        notes="Default patient created during first-run setup",
+        notes="Care profile created during setup",
         account_id=account.id,
         owner_user_id=user.id,
         created_at=dt.utcnow(),

@@ -40,7 +40,7 @@ def _requires_assignee(db, patient_id, account_id, user_id, existing):
     members = eligible_users(db, patient_id, account_id).with_entities(User.id)
     if user_id is not None:
         if not members.filter(User.id == user_id).first():
-            raise HTTPException(422, 'Choose an active user with care access to this patient.')
+            raise HTTPException(422, 'Choose someone with an active account and access to this care profile.')
         return True
     if existing and existing.user_id is not None:
         # Clearing an available user intentionally unassigns an optional shift.

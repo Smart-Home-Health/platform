@@ -41,7 +41,7 @@ export default function CaptureTabBar({ patients, selectedPatient, onSelectPatie
     <>
       {moreOpen && (
         <div className="vc-more-menu" ref={menuRef} role="menu">
-          <span className="vc-more-heading vc-label">Patient</span>
+          <span className="vc-more-heading vc-label">Care profile</span>
           {patients.map((p) => (
             <button
               key={p.id}

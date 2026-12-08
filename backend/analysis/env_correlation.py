@@ -56,7 +56,7 @@ logger = logging.getLogger("analysis")
 DISCLAIMER = (
     "Informational only. These statistics describe when clinical events and "
     "environmental conditions happened near each other in time for this "
-    "patient. They cannot show that one thing made another happen, and they "
+    "person. They cannot show that one thing made another happen, and they "
     "are not a basis for care decisions — follow the care plan for any "
     "intervention."
 )

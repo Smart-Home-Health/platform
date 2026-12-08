@@ -137,7 +137,7 @@ export default function AdminV2Mqtt() {
         body: JSON.stringify({}),
       });
       if (!res.ok) throw new Error((await res.json()).detail || 'Failed to send discovery');
-      flash('Discovery sent for all enabled patients.');
+      flash('Discovery sent for all enabled care profiles.');
     } catch (e) {
       setError(e.message);
     } finally {
@@ -240,26 +240,24 @@ export default function AdminV2Mqtt() {
             >
               <CfgGroup>
                 <p className="cfg-group-hint">
-                  Send discovery for all enabled patients so Home Assistant creates one device per
-                  patient (combined vitals).
+                  Home Assistant creates one device for each enabled care profile and groups its vital signs together.
                 </p>
               </CfgGroup>
             </CfgSection>
 
             <CfgSection
               icon={<PatientsIcon size={16} />}
-              title="Per-patient settings"
+              title="Care profile settings"
               actions={
                 <button type="button" className="em-cancel"
                         onClick={() => navigate('/care/configuration/patients')}>
-                  Go to Patients
+                  Go to care profiles
                 </button>
               }
             >
               <CfgGroup>
                 <p className="cfg-group-hint">
-                  Enable MQTT and set section permissions, topics, and discovery for each patient on
-                  their settings page.
+                  Open a care profile to enable MQTT and manage its permissions, topics, and discovery settings.
                 </p>
               </CfgGroup>
             </CfgSection>

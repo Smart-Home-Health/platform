@@ -29,7 +29,7 @@ const PatientSelectorModal = ({
   onSelectPatient,
   onClose,
   loading = false,
-  title = 'Select Patient'
+  title = 'Choose a care profile'
 }) => {
   // Until a patient is chosen the modal is a hard gate: ignoring onOpenChange
   // blocks Escape/outside-click, and the built-in X is not rendered.
@@ -45,9 +45,9 @@ const PatientSelectorModal = ({
     >
       <div className="em-form">
         {loading ? (
-          <p className="cfg-empty">Loading patients...</p>
+          <p className="cfg-empty">Loading care profiles…</p>
         ) : patients.length === 0 ? (
-          <p className="cfg-empty">No patients found</p>
+          <p className="cfg-empty">No care profiles found</p>
         ) : (
           <div className="cfg-picklist">
             {patients.filter(p => p.is_active).map(patient => (

@@ -41,7 +41,7 @@ def _ensure_patient_visible(db: Session, user: User, patient_id: int) -> None:
     allowed = get_visible_patient_ids(db, user)
     if allowed is not None and patient_id not in allowed:
         from fastapi import HTTPException
-        raise HTTPException(status_code=404, detail="Patient not found")
+        raise HTTPException(status_code=404, detail="Care profile not found")
 
 
 @router.get("/patients/{patient_id}/medications")

@@ -299,7 +299,7 @@ const AdminV2MonitoringEnvironment = () => {
   /* ---------------- render ---------------- */
 
   if (!selectedPatient) {
-    return <div className="env"><p className="env-empty">Select a patient to see their environment.</p></div>;
+    return <div className="env"><p className="env-empty">Choose a care profile to see room conditions.</p></div>;
   }
 
   return (

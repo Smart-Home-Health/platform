@@ -13,7 +13,7 @@
 #
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
-"""Patient-scoped MCP tools for the care provider directory."""
+"""MCP tools for a care profile’s provider directory."""
 from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, field_validator
@@ -28,7 +28,7 @@ from schemas.provider import Provider
 
 
 class ReadProviders(BaseModel):
-    """Read the configured patient's active and inactive care providers, their IDs, and the current revision."""
+    """Read active and inactive providers for this care profile, their IDs, and the current revision."""
     model_config = ConfigDict(extra="forbid")
 
 
@@ -38,7 +38,7 @@ class ProviderDetails(ProviderFields):
 
 
 class CreateProvider(DirectoryWrite):
-    """Add a provider to the patient. Selecting a primary provider replaces the primary of the same type."""
+    """Add a provider to this care profile. Selecting a primary provider replaces the primary of the same type."""
     provider: ProviderDetails
 
 
@@ -62,7 +62,7 @@ class UpdateProvider(DirectoryWrite):
 
 
 class DeleteProvider(DirectoryWrite):
-    """Deactivate a provider by ID, preserving the patient record and its existing references."""
+    """Deactivate a provider by ID, preserving the care profile and its existing references."""
     provider_id: PositiveInt
 
 
@@ -101,7 +101,7 @@ def execute(db, patient_id, data):
     else:
         provider = providers.get(data.provider_id)
         if provider is None:
-            raise HTTPException(404, "Provider not found for this patient.")
+            raise HTTPException(404, "Provider not found for this care profile.")
         if isinstance(data, DeleteProvider):
             stage_provider(db, patient, {"active": False}, provider)
             return {"deactivated_provider_id": provider.id}

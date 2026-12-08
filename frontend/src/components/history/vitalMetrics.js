@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { formatVitalDisplayName } from '../../utils/vitals';
+
 /* What the recorded-vitals panel knows about each vital.
  *
  * `GET /api/vitals/types` returns whatever distinct strings are in the column,
@@ -48,20 +50,17 @@ const BY_KEY = new Map(METRICS.map(m => [m.key, m]));
  * worse), but they sort last and are marked, so junk cannot masquerade as a
  * measurement. */
 export function metricFor(type) {
-  return BY_KEY.get(type) || {
+  const metric = BY_KEY.get(type);
+  if (metric) return metric;
+  const label = formatVitalDisplayName(String(type || ''));
+  return {
     key: type,
-    label: humanise(type),
-    short: humanise(type),
+    label,
+    short: label,
     unit: '',
     icon: 'vitals',
     unrecognised: true,
   };
-}
-
-function humanise(type) {
-  return String(type || '')
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, c => c.toUpperCase());
 }
 
 /** Order the API's type list: known vitals in clinical order, junk last. */

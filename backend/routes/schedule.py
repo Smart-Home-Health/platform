@@ -108,10 +108,10 @@ async def get_care_tasks_due_count_endpoint(patient_id: Optional[int] = None, db
 @router.get("/daily")
 async def get_daily_schedule(
     target_date: str = Query(None, description="Date in YYYY-MM-DD format, defaults to today"),
-    patient_id: int = Query(..., description="Patient ID"),
+    patient_id: int = Query(..., description="Care profile ID"),
     tz_offset_minutes: Optional[int] = Query(
         None,
-        description="Deprecated. Day boundaries now derive from the patient's account timezone (Account.timezone), which takes precedence. Still accepted as a legacy fallback.",
+        description="Deprecated. Day boundaries now derive from the care profile’s account timezone (Account.timezone), which takes precedence. Still accepted as a legacy fallback.",
     ),
     category: Optional[Literal["medications", "nutrition", "care_tasks"]] = Query(
         None, description="Load only this category; omitted categories have empty arrays.",

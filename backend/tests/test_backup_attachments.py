@@ -135,7 +135,7 @@ class BackupAttachmentsTests(unittest.TestCase):
     def test_legacy_backup_warns_and_clears_foreign_paths(self):
         rows = copy.deepcopy(self.contents)
         restored = self.restore(b"", None, rows)
-        self.assertIn("no attachment payloads", restored.warnings[0])
+        self.assertIn("no attachments", restored.warnings[0])
         self.assertIsNone(rows["patient.json"][0]["avatar_photo"])
         self.assertIsNone(rows["clinical_documents.json"][0]["file_path"])
         self.assertEqual(rows["vent_imports.json"][0]["storage_path"], "")
@@ -186,8 +186,8 @@ class BackupAttachmentsTests(unittest.TestCase):
         legacy = self.put(self.docs / "0/7/report.pdf", b"legacy document")
         for member in ("clinical_documents.json", "dme_shipment_documents.json"):
             for field, value, error in (("account_id", 4, "another account"),
-                                        ("patient_id", 8, "another patient"),
-                                        ("patient_id", None, "another patient")):
+                                        ("patient_id", 8, "another care profile"),
+                                        ("patient_id", None, "another care profile")):
                 with self.subTest(member=member, field=field, value=value):
                     rows = copy.deepcopy(self.contents)
                     rows[member][0].update(file_path=str(legacy), **{field: value})

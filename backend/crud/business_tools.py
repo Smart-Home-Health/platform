@@ -13,7 +13,7 @@
 #
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
-"""MCP tools for the business directory shared by patients in one account."""
+"""MCP tools for the business directory shared by care profiles in one account."""
 from typing import Annotated
 
 from fastapi import HTTPException
@@ -54,12 +54,12 @@ class ReadBusinesses(BaseModel):
 
 
 class CreateBusiness(DirectoryWrite):
-    """Create a business in the configured patient's household directory."""
+    """Create a business in the household directory."""
     business: BusinessDetails
 
 
 class UpdateBusiness(DirectoryWrite):
-    """Edit a household business by ID. Omitted fields keep their values. The change applies to all household patients."""
+    """Edit a household business by ID. Omitted fields keep their values. The change applies to every care profile in the household."""
     business_id: PositiveInt
     changes: BusinessChanges
 

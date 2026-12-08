@@ -197,7 +197,7 @@ const VitalsHistoryPanel = ({ patientId }) => {
         {unknown.length > 0 && (
           <div className="vh-warn">
             {unknown.length === 1 ? 'One vital type is' : `${unknown.length} vital types are`} not a
-            recognised measurement ({unknown.join(', ')}). Shown so nothing is hidden, but these look
+            recognised measurement ({unknown.map(type => metricFor(type).label).join(', ')}). Shown so nothing is hidden, but these look
             like malformed entries rather than readings.
           </div>
         )}

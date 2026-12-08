@@ -140,9 +140,9 @@ export default function MedicationScheduleForm({
         </EmField>
       )}
       {medication.is_global && (
-        <EmField label="Patient" required={!schedule || schedule.patient_id != null} htmlFor="med-sched-patient">
+        <EmField label="Care profile" required={!schedule || schedule.patient_id != null} htmlFor="med-sched-patient">
           <EmSelect id="med-sched-patient" value={patientId} onChange={e => setPatientId(e.target.value)}>
-            <option value="">{schedule && schedule.patient_id == null ? 'Unassigned' : 'Select a patient...'}</option>
+            <option value="">{schedule && schedule.patient_id == null ? 'Unassigned' : 'Choose a care profile…'}</option>
             {patients.map(patient => (
               <option key={patient.id} value={patient.id}>{patient.first_name} {patient.last_name}</option>
             ))}

@@ -110,9 +110,9 @@ async def api_add_medication(data: MedicationCreate, db: Session = Depends(get_d
                 try:
                     patient_id = int(current_patient_id)
                 except (ValueError, TypeError):
-                    return JSONResponse(status_code=400, content={"detail": "Invalid current patient ID"})
+                    return JSONResponse(status_code=400, content={"detail": "The selected care profile ID is invalid"})
             else:
-                return JSONResponse(status_code=400, content={"detail": "No current patient set for patient-specific medication"})
+                return JSONResponse(status_code=400, content={"detail": "Choose a care profile for this medication"})
 
     try:
         med_id = add_medication(
@@ -548,7 +548,7 @@ async def get_medication_history_endpoint(
     - start_date: Filter by start date (YYYY-MM-DD format)
     - end_date: Filter by end date (YYYY-MM-DD format)
     - status_filter: Filter by status ('late', 'early', 'skipped', 'on-time')
-    - patient_id: Filter by patient ID
+    - patient_id: Filter by care profile ID
     - medication_id: Filter to exactly one medication. Callers that already
       hold the id (the dose panel does — every schedule row carries it) should
       use this rather than medication_name, which is a substring match.

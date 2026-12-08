@@ -13,7 +13,7 @@
 #
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
-"""MCP operations on the configured patient's care calendar."""
+"""MCP operations on the selected care calendar."""
 import hashlib
 import json
 from datetime import date
@@ -34,7 +34,7 @@ from utils.datetime_utils import make_utc
 
 
 class ReadCalendar(BaseModel):
-    """Read the patient's calendar, eligible caregivers and care categories. Dates use the household timezone."""
+    """Read the calendar, eligible caregivers and care categories for this care profile. Dates use the household timezone."""
     model_config = ConfigDict(extra='forbid')
     start: date | None = Field(None, description="First date, inclusive. Defaults to Monday of the current week.")
     end: date | None = Field(None, description="End date, exclusive. Defaults to seven days after start. Maximum range is 93 days.")
@@ -42,12 +42,12 @@ class ReadCalendar(BaseModel):
 
 class CalendarWrite(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    patient_id: PositiveInt = Field(description='Patient ID returned by get_calendar.')
+    patient_id: PositiveInt = Field(title='Care profile ID', description='Care profile ID returned by get_calendar.')
     revision: str = Field(pattern=r'^[0-9a-f]{64}$', description='Calendar revision returned by get_calendar.')
 
 
 class CreateCalendarEntry(CalendarWrite):
-    """Create a one-time or repeating appointment, nursing shift, or care assignment for the patient."""
+    """Create a one-time or repeating appointment, nursing shift, or care assignment for this care profile."""
     entry: CalendarForm
 
 
@@ -105,14 +105,14 @@ def _revision(db, patient):
 def execute(db, patient_id, data):
     writing = isinstance(data, CalendarWrite)
     if writing and data.patient_id != patient_id:
-        raise HTTPException(422, 'Patient ID does not match the configured patient')
+        raise HTTPException(422, 'The selected care profile does not match the configured profile')
     # Both transports lock this patient before changing the calendar. Readers
     # take a shared lock so their listed entries and revision describe the same state.
     patient = (db.query(Patient).join(Account, Account.id == Patient.account_id)
                .filter(Patient.id == patient_id, Patient.is_active.is_(True), Account.is_active.is_(True))
                .with_for_update(read=not writing, of=Patient).one_or_none())
     if patient is None:
-        raise HTTPException(404, 'Configured patient calendar is unavailable')
+        raise HTTPException(404, 'The calendar for this care profile is unavailable')
     revision = _revision(db, patient)
     if isinstance(data, ReadCalendar):
         listing = calendar_listing(db, patient_id, patient.account_id, data.start, data.end)

@@ -143,3 +143,34 @@ def test_legacy_live_board_repair_requires_an_unambiguous_scheduled_occurrence(
     assert db_session.get(CareTaskLog, already_utc).scheduled_time == canonical
     assert all(db_session.get(CareTaskLog, i).scheduled_time == wall for i in guards)
     assert db_session.get(CareTaskLog, prn).scheduled_time is None
+
+
+def test_care_profile_wording_updates_only_bundled_copy(db_session, patient, script_dir, monkeypatch):
+    from crud.users import get_permission_by_name
+
+    permission = get_permission_by_name(db_session, 'patients.update')
+    permission.display_name = 'Edit Patients'
+    permission.description = 'Our custom permission description'
+    patient.medical_record_number = f'DEFAULT-{patient.account_id}'
+    patient.notes = 'Default patient created during first-run setup'
+    db_session.flush()
+
+    migration = script_dir.get_revision('066_care_profile_wording').module
+    monkeypatch.setattr(migration.op, 'get_bind', lambda: db_session.connection())
+    migration.upgrade()
+    db_session.refresh(patient)
+    db_session.refresh(permission)
+    assert patient.notes == 'Care profile created during setup'
+    assert permission.display_name == 'Edit Care Profiles'
+    assert permission.description == 'Our custom permission description'
+
+    patient.notes = 'Family note about the patient.'
+    permission.display_name = 'Custom label'
+    permission.description = 'Edit patients'
+    db_session.flush()
+    migration.upgrade()
+    db_session.refresh(patient)
+    db_session.refresh(permission)
+    assert patient.notes == 'Family note about the patient.'
+    assert permission.display_name == 'Custom label'
+    assert permission.description == 'Edit care profiles'

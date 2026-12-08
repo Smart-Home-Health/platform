@@ -460,7 +460,7 @@ const AdminV2MedicationsManage = () => {
     return (
       <AdminV2Layout>
         <div className="admin-v2-page">
-          <p className="cfg-loading">Loading patients...</p>
+          <p className="cfg-loading">Loading care profiles…</p>
         </div>
       </AdminV2Layout>
     );
@@ -527,7 +527,7 @@ const AdminV2MedicationsManage = () => {
                 <p>
                   {searchTerm || filterKey !== 'all'
                     ? 'No medications match your search.'
-                    : `No ${activeTab} medications for this patient.`}
+                    : `No ${activeTab} medications in this care profile.`}
                 </p>
               </div>
             ) : (
@@ -559,10 +559,10 @@ const AdminV2MedicationsManage = () => {
         ) : (
           <div className="cfg-nopatient">
             <MedicationsIcon size={48} />
-            <h2>Select a Patient</h2>
-            <p>Choose a patient to view and manage their medications</p>
+            <h2>Choose a care profile</h2>
+            <p>Whose medications would you like to manage?</p>
             <button type="button" className="em-submit" onClick={() => setShowPatientModal(true)}>
-              Select Patient
+              Choose a care profile
             </button>
           </div>
         )}
@@ -697,7 +697,7 @@ const AdminV2MedicationsManage = () => {
                           <th>Dose</th>
                           <th>Time</th>
                           <th>Schedule</th>
-                          {selectedMedication.is_global && <th>Patient</th>}
+                          {selectedMedication.is_global && <th>Care profile</th>}
                           <th>Mark missed after</th>
                           <th>Status</th>
                           <th>Actions</th>
@@ -721,7 +721,7 @@ const AdminV2MedicationsManage = () => {
                                 {parsed?.type === 'monthly' && `Day ${parsed.dayOfMonth} monthly (UTC)`}
                               </td>
                               {selectedMedication.is_global && (
-                                <td data-label="Patient">{patientName ? `${patientName.first_name} ${patientName.last_name}` : '-'}</td>
+                                <td data-label="Care profile">{patientName ? `${patientName.first_name} ${patientName.last_name}` : '-'}</td>
                               )}
                               <td data-label="Mark missed after">
                                 {schedule.reminder_window_minutes != null ? formatMissedWindow(schedule.reminder_window_minutes)

@@ -121,12 +121,12 @@ OPTIONAL_LEGACY_TABLES = frozenset({'external_alarms'})
 CLEARED_REFERENCES = {'businesses', 'care_task_category', 'organizations'}
 EXCLUSIONS = {
     'accounts/users/roles/permissions/audit_log': 'Account credentials, roles and authentication audit are not transferred; match caregiver usernames and grant access separately.',
-    'care_calendar_subscriptions': 'Issue fresh calendar credentials for the restored patient.',
+    'care_calendar_subscriptions': 'Set up new calendar credentials for the restored care profile.',
     'patient_access/organizations/organization_memberships': 'Access grants and organization ownership are not transferred.',
     'ha_seen_identities/ha_entity_mappings/readers': 'HA identities/mappings and reader registrations or pairing keys must be configured separately.',
     'integrations/patient_integrations/integration_devices/settings': 'Integration credentials, MQTT and account/system settings must be configured separately; ventilator history is attached to a new Imported Data integration.',
     'businesses/business_type_assignments/care_task_category': 'Supplier, pharmacy, provider-business and care-task-category links are cleared; reconcile them after import.',
-    'environmental_observations': 'Account/room environmental history is shared, not patient-owned, and is not transferred.',
+    'environmental_observations': 'Room and account environmental history is shared across care profiles and is excluded from the backup.',
     'user_messages/user_message_acknowledgements': 'Operational messages and acknowledgement state contain source-specific links and are not transferred; destination generators recreate current notices.',
     'vent_ingested_files/vent_parameter_dictionary': 'Integration ingest deduplication ledgers and shared parser dictionaries are not transferred; reconcile live integration imports before enabling ingestion.',
 }
@@ -162,7 +162,7 @@ def gather_rows(db, patient_id, account_id):
 
     patient = query(Patient).filter(Patient.id == patient_id, Patient.account_id == account_id).first()
     if patient is None:
-        raise ValueError(f'Patient {patient_id} not found in account {account_id}')
+        raise ValueError(f'Care profile {patient_id} not found in account {account_id}')
     assert_coverage()
     rows = {'patient': [patient]}
     for name, model in MODELS.items():
@@ -248,7 +248,7 @@ def gather_rows(db, patient_id, account_id):
             if 'account_id' in row and row['account_id'] not in (None, account_id):
                 raise ValueError(f'Cross-account source dependency in {name}')
             if 'patient_id' in row and row['patient_id'] not in (None, patient_id):
-                raise ValueError(f'Cross-patient source dependency in {name}')
+                raise ValueError(f'A linked record belongs to a different care profile in {name}')
     return result
 
 
@@ -292,7 +292,7 @@ def validate_rows(rows, *, strict, patient_id, account_id):
             if 'account_id' in row and row['account_id'] not in (None, account_id):
                 raise ValueError(f'Cross-account record in {name}')
             if 'patient_id' in row and row['patient_id'] not in (None, patient_id):
-                raise ValueError(f'Cross-patient record in {name}')
+                raise ValueError(f'Record belongs to a different care profile in {name}')
         ids[name] = seen
     for name, values in rows.items():
         if name not in MODELS or name in STREAMED:
@@ -337,4 +337,4 @@ def assert_coverage():
         parents = {fk.column.table.name for fk in table.foreign_keys}
         if ('patients' in parents or parents & covered) and table.name not in covered:
             if table.name not in EXCLUDED_PATIENT_TABLES | EXCLUDED_CHILD_TABLES:
-                raise ValueError(f'Patient backup coverage must be updated for table {table.name}')
+                raise ValueError(f'Care profile backup coverage must be updated for table {table.name}')

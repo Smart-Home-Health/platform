@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from typing import Optional, List
 from db import get_db
 from crud.patients import get_current_patient
-from crud.users import get_user_by_id
+from crud.users import get_permission_by_name, get_user_by_id
 from models.users import User, Account
 from schemas.patient import AccessLevel, Patient, PatientAccess
 from utils.datetime_utils import utc_now
@@ -295,7 +295,7 @@ class PermissionChecker:
     def __init__(self, required_permissions: List[str]):
         self.required_permissions = required_permissions
     
-    async def __call__(self, current_user: User = Depends(get_current_user)):
+    async def __call__(self, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
         # System admins have all permissions
         if current_user.is_system_admin:
             return current_user
@@ -306,9 +306,11 @@ class PermissionChecker:
                 logger.warning(
                     f"User {current_user.username} denied access - missing permission: {permission}"
                 )
+                required = get_permission_by_name(db, permission)
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail=f"Missing required permission: {permission}"
+                    detail=(f"Required permission: {required.display_name}" if required
+                            else "Your role does not have permission to do this.")
                 )
         
         return current_user

@@ -127,13 +127,13 @@ const MedicationModal = ({ patient: selectedPatient, onClose }) => {
           <span className="mp-modal-title-sub">
             {selectedPatient
               ? `${selectedPatient.first_name} ${selectedPatient.last_name} \u00b7 ${tab === 'active' ? 'Active' : 'Schedule'}`
-              : 'No patient selected'}
+              : 'No care profile selected'}
           </span>
         </span>
       }>
         <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
           {!selectedPatient && (
-            <div className="ld-dose-empty">No patient selected</div>
+            <div className="ld-dose-empty">Choose a care profile to see medications.</div>
           )}
 
           <PanelViewSwitcher
@@ -146,7 +146,7 @@ const MedicationModal = ({ patient: selectedPatient, onClose }) => {
               onClick: openPrnPicker,
               disabled: !selectedPatient || !canRecordSchedule(user, 'medications') || prnMedications.length === 0,
               title: prnMedications.length === 0
-                ? 'No as-needed medications for this patient'
+                ? 'No as-needed medications'
                 : 'Give an as-needed medication',
             }]}
           />

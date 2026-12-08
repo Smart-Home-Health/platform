@@ -263,7 +263,7 @@ const AdminV2Symptoms = () => {
         )}
 
         {!selectedPatient ? (
-          <PatientGate message="Choose a patient to track symptoms." />
+          <PatientGate message="Whose symptoms would you like to track?" />
         ) : (
           isHistoryView ? renderHistoryView() : isActiveView ? renderActiveView() : renderLogView()
         )}

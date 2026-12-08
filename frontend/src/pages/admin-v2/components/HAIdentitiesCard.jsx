@@ -180,7 +180,7 @@ export default function HAIdentitiesCard({
           });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(typeof body.detail === 'string' ? body.detail : 'Failed to save patient');
+        throw new Error(typeof body.detail === 'string' ? body.detail : 'Could not save this care profile.');
       }
       setPatientTarget(null);
       await load();
@@ -206,11 +206,11 @@ export default function HAIdentitiesCard({
     <CfgSection
       title="Home Assistant users"
       subtitle={data.available
-        ? 'Everyone with a Home Assistant login. Link them to an existing profile, '
-          + 'create a profile for them (they sign in automatically — no password), '
-          + 'or add them as a patient.'
+        ? 'Everyone with a Home Assistant login. Link their sign-in to an existing app user, '
+          + 'set up a new sign-in, '
+          + 'or add a care profile for them.'
         : 'Anyone who opens the app from the Home Assistant sidebar shows up here. '
-          + 'Link them to a profile and they\'ll be signed in automatically.'}
+          + 'Link them to an app user and they\'ll be signed in automatically.'}
       aside={unmapped > 0 ? <CfgBadge tone="live">{unmapped} not linked</CfgBadge> : undefined}
     >
       <div className="cfg-group">
@@ -239,7 +239,7 @@ export default function HAIdentitiesCard({
                   {statusBadge(item)}
                   {item.patient && (
                     <CfgBadge tone="ok">
-                      Patient: {item.patient.first_name} {item.patient.last_name}
+                      Care profile: {item.patient.first_name} {item.patient.last_name}
                     </CfgBadge>
                   )}
                 </div>
@@ -256,11 +256,11 @@ export default function HAIdentitiesCard({
                 ) : (
                   <div className="hai-actions">
                     <EmSelect
-                      aria-label={`Link ${rowLabel(item)} to profile`}
+                      aria-label={`Link ${rowLabel(item)} to an app user`}
                       value={pendingLink[item.ha_user_id] || ''}
                       onChange={(e) => setPendingLink((prev) => ({ ...prev, [item.ha_user_id]: e.target.value }))}
                     >
-                      <option value="">Link to profile…</option>
+                      <option value="">Link to app user…</option>
                       {users.filter((u) => u.is_active).map((u) => (
                         <option key={u.id} value={String(u.id)}>{u.full_name}</option>
                       ))}
@@ -274,11 +274,11 @@ export default function HAIdentitiesCard({
                       Link
                     </button>
                     <button type="button" className="cfg-ghost" onClick={() => openImport(item)}>
-                      Create profile
+                      Set up sign-in
                     </button>
                     {!item.patient && (
                       <button type="button" className="cfg-ghost" onClick={() => openAddPatient(item)}>
-                        Add as patient
+                        Add care profile
                       </button>
                     )}
                     {!item.in_directory && item.status === 'seen' && (
@@ -302,7 +302,7 @@ export default function HAIdentitiesCard({
       <EntityModal
         open={!!importTarget}
         onOpenChange={(o) => { if (!o) setImportTarget(null); }}
-        title={`Create profile for ${importTarget ? rowLabel(importTarget) : ''}`}
+        title={`Set up sign-in for ${importTarget ? rowLabel(importTarget) : ''}`}
       >
         <form onSubmit={handleImport} className="em-form">
           {importError && <div className="em-error" role="alert">{importError}</div>}
@@ -343,10 +343,10 @@ export default function HAIdentitiesCard({
               empty="No roles available"
             />
           </EmField>
-          <EmField label="Patient Assignments">
+          <EmField label="Care profile access">
             {importIsAdmin() ? (
               <p className="cfg-note">
-                System admins have access to all patients automatically.
+                System admins have access to all care profiles.
               </p>
             ) : (
               <ToggleList
@@ -360,7 +360,7 @@ export default function HAIdentitiesCard({
                 }))}
                 getId={(p) => p.id}
                 renderLabel={(p) => `${p.first_name} ${p.last_name}`}
-                empty="No patients configured yet."
+                empty="No care profiles yet."
               />
             )}
           </EmField>
@@ -369,7 +369,7 @@ export default function HAIdentitiesCard({
               Cancel
             </button>
             <button type="submit" className="em-submit" disabled={importing}>
-              {importing ? 'Creating…' : 'Create profile'}
+              {importing ? 'Creating…' : 'Set up sign-in'}
             </button>
           </div>
         </form>
@@ -379,18 +379,18 @@ export default function HAIdentitiesCard({
       <EntityModal
         open={!!patientTarget}
         onOpenChange={(o) => { if (!o) setPatientTarget(null); }}
-        title={`Add ${patientTarget ? rowLabel(patientTarget) : ''} as a patient`}
+        title={`Care profile for ${patientTarget ? rowLabel(patientTarget) : ''}`}
       >
         <form onSubmit={handleAddPatient} className="em-form">
           {patientError && <div className="em-error" role="alert">{patientError}</div>}
           {patients.length > 0 && (
-            <EmField label="Link an existing patient (optional)" htmlFor="ha-patient-existing">
+            <EmField label="Link an existing care profile (optional)" htmlFor="ha-patient-existing">
               <EmSelect
                 id="ha-patient-existing"
                 value={patientForm.existing_id}
                 onChange={(e) => setPatientForm({ ...patientForm, existing_id: e.target.value })}
               >
-                <option value="">No — create a new patient</option>
+                <option value="">Create a new care profile</option>
                 {patients.map((p) => (
                   <option key={p.id} value={String(p.id)}>{p.first_name} {p.last_name}</option>
                 ))}
@@ -418,7 +418,7 @@ export default function HAIdentitiesCard({
                 />
               </EmField>
               <p className="em-hint">
-                Date of birth and other details can be filled in afterward on the Patients page.
+                You can add a date of birth and other details later under Care profiles.
               </p>
             </>
           )}
@@ -427,7 +427,7 @@ export default function HAIdentitiesCard({
               Cancel
             </button>
             <button type="submit" className="em-submit" disabled={savingPatient}>
-              {savingPatient ? 'Saving…' : (patientForm.existing_id ? 'Link patient' : 'Add patient')}
+              {savingPatient ? 'Saving…' : (patientForm.existing_id ? 'Link care profile' : 'Create care profile')}
             </button>
           </div>
         </form>

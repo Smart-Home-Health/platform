@@ -80,18 +80,18 @@ class NewMedication(MedicationDetails):
 
 
 class ReadPlan(BaseModel):
-    """Read the configured patient's medication records and schedules, including archived records."""
+    """Read medications and schedules for the configured care profile, including archived records."""
     model_config = INPUT_CONFIG
 
 
 class PlanWrite(BaseModel):
     model_config = INPUT_CONFIG
-    patient_id: PositiveInt
+    patient_id: PositiveInt = Field(title="Care profile ID")
     revision: str = Field(pattern=r"^[0-9a-f]{64}$", description="Revision returned by get_medication_plan.")
 
 
 class AddMedication(PlanWrite):
-    """Add a patient-owned medication with the supplied stock, instructions and schedules."""
+    """Add a medication to the care profile with the supplied stock, instructions and schedules."""
     medication: NewMedication
 
 
@@ -129,7 +129,7 @@ class MedicationPlan:
         patients = db.query(Patient).filter_by(id=patient_id, is_active=True)
         self.patient = (patients.with_for_update() if lock else patients).one_or_none()
         if self.patient is None:
-            raise PlanError("Configured patient is unavailable")
+            raise PlanError("The configured care profile is unavailable")
 
         medications = db.query(Medication).filter_by(patient_id=patient_id).order_by(Medication.id)
         schedules = db.query(MedicationSchedule).join(Medication).filter(
@@ -169,7 +169,7 @@ class MedicationPlan:
     def active_medication(self, medication_id):
         med = self.medications.get(medication_id)
         if med is None or not med.active:
-            raise PlanError("Active patient-owned medication not found")
+            raise PlanError("This care profile has no matching active medication")
         return med
 
     def add(self, data):
@@ -223,7 +223,7 @@ TOOLS = {
 def execute(db, patient_id, data):
     write = isinstance(data, PlanWrite)
     if write and data.patient_id != patient_id:
-        raise PlanError("Patient ID does not match the configured patient")
+        raise PlanError("The selected care profile does not match the configured profile")
     plan = MedicationPlan(db, patient_id, lock=write)
     snapshot = plan.snapshot()
     if isinstance(data, ReadPlan):

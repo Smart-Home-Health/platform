@@ -44,7 +44,7 @@ router = APIRouter(prefix="/api/patients", tags=["patients"])
 
 @router.get("", response_model=List[PatientResponse])
 def list_patients(
-    active_only: bool = Query(True, description="Filter to active patients only"),
+    active_only: bool = Query(True, description="Show active care profiles only"),
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
     db: Session = Depends(get_db),
@@ -79,7 +79,7 @@ def get_current_or_default_patient(db: Session = Depends(get_db)):
     """Get current active patient or create default if none exists"""
     patient = get_current_patient(db)
     if not patient:
-        raise HTTPException(status_code=404, detail="No patients found")
+        raise HTTPException(status_code=404, detail="No care profiles found")
     return patient
 
 def _validate_patient_ha_user_id(db: Session, ha_user_id, exclude_patient_id: int = None):
@@ -94,7 +94,7 @@ def _validate_patient_ha_user_id(db: Session, ha_user_id, exclude_patient_id: in
     if existing and existing.id != exclude_patient_id:
         raise HTTPException(
             status_code=409,
-            detail=f"That Home Assistant user is already the patient {existing.first_name} {existing.last_name}.",
+            detail=f"That Home Assistant user is already linked to {existing.first_name} {existing.last_name}.",
         )
 
 
@@ -126,7 +126,7 @@ def get_patient_by_id(patient_id: int, db: Session = Depends(get_db), _: bool = 
     """Get patient by ID"""
     patient = get_patient(db, patient_id)
     if not patient:
-        raise HTTPException(status_code=404, detail="Patient not found")
+        raise HTTPException(status_code=404, detail="Care profile not found")
     return patient
 
 @router.put("/{patient_id}", response_model=PatientResponse)
@@ -139,7 +139,7 @@ def update_patient_by_id(
     # Check if patient exists
     existing_patient = get_patient(db, patient_id)
     if not existing_patient:
-        raise HTTPException(status_code=404, detail="Patient not found")
+        raise HTTPException(status_code=404, detail="Care profile not found")
     
     # Check if MRN already exists for another patient
     if patient_update.medical_record_number:
@@ -158,7 +158,7 @@ def update_patient_by_id(
 
     updated_patient = update_patient(db, patient_id, update_data)
     if not updated_patient:
-        raise HTTPException(status_code=404, detail="Patient not found")
+        raise HTTPException(status_code=404, detail="Care profile not found")
     
     return updated_patient
 
@@ -167,18 +167,18 @@ def deactivate_patient_by_id(patient_id: int, db: Session = Depends(get_db)):
     """Deactivate a patient (soft delete)"""
     patient = deactivate_patient(db, patient_id)
     if not patient:
-        raise HTTPException(status_code=404, detail="Patient not found")
+        raise HTTPException(status_code=404, detail="Care profile not found")
     
-    return {"message": "Patient deactivated successfully"}
+    return {"message": "Care profile deactivated"}
 
 @router.post("/{patient_id}/activate")
 def activate_patient_by_id(patient_id: int, db: Session = Depends(get_db)):
     """Activate a patient"""
     patient = activate_patient(db, patient_id)
     if not patient:
-        raise HTTPException(status_code=404, detail="Patient not found")
+        raise HTTPException(status_code=404, detail="Care profile not found")
     
-    return {"message": "Patient activated successfully"}
+    return {"message": "Care profile activated"}
 
 @router.post("/{patient_id}/set-current")
 def set_current_patient_by_id(patient_id: int, db: Session = Depends(get_db)):
@@ -187,10 +187,10 @@ def set_current_patient_by_id(patient_id: int, db: Session = Depends(get_db)):
     if not success:
         raise HTTPException(
             status_code=404,
-            detail="Patient not found or not active"
+            detail="Care profile not found or not active"
         )
 
-    return {"message": "Current patient updated successfully"}
+    return {"message": "Care profile selected"}
 
 
 @router.get("/background")
@@ -216,7 +216,7 @@ def set_background_patient_endpoint(
     if not current_user.is_superuser:
         raise HTTPException(status_code=403, detail="System admin required")
     if not set_background_patient_id(db, patient_id):
-        raise HTTPException(status_code=404, detail="Patient not found or not active")
+        raise HTTPException(status_code=404, detail="Care profile not found or not active")
     return {"patient_id": patient_id}
 
 @router.post("/initialize", response_model=PatientResponse)
@@ -228,7 +228,7 @@ def initialize_default_patient(db: Session = Depends(get_db)):
     if not patient:
         raise HTTPException(
             status_code=404, 
-            detail="No patients exist. Complete first-run setup to create a patient."
+            detail="Complete setup to create your first care profile."
         )
     
     return patient
@@ -243,7 +243,7 @@ def _visible_patient_or_404(db: Session, current_user: User, patient_id: int) ->
     allowed_ids = get_visible_patient_ids(db, current_user)
     patient = get_patient(db, patient_id) if (allowed_ids is None or patient_id in allowed_ids) else None
     if not patient:
-        raise HTTPException(status_code=404, detail="Patient not found")
+        raise HTTPException(status_code=404, detail="Care profile not found")
     return patient
 
 

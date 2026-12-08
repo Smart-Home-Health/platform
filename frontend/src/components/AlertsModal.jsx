@@ -56,7 +56,7 @@ export default function AlertsModal({ isOpen, onClose, alertsCount, onAlertAckno
         <span className="mp-modal-title-sub">
           {selectedPatient
             ? `${selectedPatient.first_name} ${selectedPatient.last_name} · ${tab === 'history' ? 'Analysis' : 'Episodes'}`
-            : 'No patient selected'}
+            : 'No care profile selected'}
         </span>
       </span>
     }>
@@ -68,7 +68,7 @@ export default function AlertsModal({ isOpen, onClose, alertsCount, onAlertAckno
               and return every patient's episodes, so hold off entirely — the
               same bail the medication and care-task panels make. */}
           {!selectedPatient ? (
-            <div className="al-empty">Select a patient to see alerts</div>
+            <div className="al-empty">Whose alerts would you like to see?</div>
           ) : tab === 'history' ? (
             <AlertsHistory patientId={selectedPatient.id} />
           ) : (

@@ -27,7 +27,7 @@ const AdminV2Reports = () => {
 
   const renderContent = () => {
     if (!selectedPatient) {
-      return <PatientGate message="Choose a patient to view reports." />;
+      return <PatientGate message="Whose reports would you like to see?" />;
     }
 
     return <AdminV2ReportsDayOverDay patientId={selectedPatient.id} />;

@@ -1,0 +1,4 @@
+configuration:
+  mcp_patient_id:
+    name: Care profile ID for MCP tools
+    description: Enter the numeric ID of the care profile to use with the connected tools.
