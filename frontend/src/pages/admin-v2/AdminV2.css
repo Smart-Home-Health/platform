@@ -574,213 +574,6 @@
   margin: 0 auto;
 }
 
-/* Patient Cards Grid */
-.admin-v2-patients-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
-  gap: 1.25rem;
-}
-
-/* Patient Card */
-.admin-v2-patient-card {
-  background: var(--vc-bg-surface);
-  border: 1px solid var(--vc-line-hairline);
-  border-radius: 8px;
-  padding: 1.25rem;
-  transition: all 0.2s ease;
-}
-
-.admin-v2-patient-card:hover {
-  border-color: var(--vc-data-live);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-}
-
-.admin-v2-patient-header {
-  display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
-  margin-bottom: 1rem;
-  padding-bottom: 1rem;
-  border-bottom: 1px solid var(--vc-line-hairline);
-}
-
-/* Top row: avatar + name/age on the left, status stack on the right */
-.admin-v2-patient-header-top {
-  display: flex;
-  align-items: flex-start;
-  gap: 1rem;
-}
-
-/* Right-side vertical stack across from name/age: ACTIVE then camera */
-.admin-v2-patient-status-stack {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.5rem;
-  flex-shrink: 0;
-}
-
-/* Vitals chip on its own row under the name */
-.admin-v2-vitals-row {
-  display: flex;
-}
-
-.admin-v2-patient-info {
-  flex: 1;
-}
-
-.admin-v2-patient-name {
-  font-size: 1.1rem;
-  font-weight: 600;
-  margin: 0 0 0.25rem 0;
-  color: var(--vc-text-primary);
-}
-
-.admin-v2-patient-meta {
-  font-size: 0.85rem;
-  color: var(--vc-text-secondary);
-  margin: 0;
-}
-
-/* Live vitals chip (SpO2 / HR) */
-.admin-v2-vitals {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.85rem;
-  padding: 0.3rem 0.65rem;
-  border: 1px solid var(--vc-line-hairline);
-  border-radius: 8px;
-  background: var(--vc-bg-base);
-  text-decoration: none;
-  transition: border-color 0.2s ease, background 0.2s ease;
-}
-
-.admin-v2-vitals:hover {
-  border-color: var(--vc-data-live);
-  background: color-mix(in srgb, var(--vc-data-live) 8%, transparent);
-}
-
-.admin-v2-vital {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  font-size: 0.9rem;
-  white-space: nowrap;
-}
-
-.admin-v2-vital svg {
-  color: var(--vc-data-live);
-  flex-shrink: 0;
-}
-
-.admin-v2-vital-label {
-  font-size: 0.62rem;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  color: var(--vc-text-secondary);
-}
-
-.admin-v2-vital-value {
-  font-weight: 700;
-  color: var(--vc-text-primary);
-}
-
-.admin-v2-vital-unit {
-  font-size: 0.68rem;
-  color: var(--vc-text-secondary);
-}
-
-.admin-v2-vitals-camera {
-  background: transparent;
-  border: 1px solid var(--vc-line-hairline);
-  color: var(--vc-data-live);
-  padding: 5px 7px;
-  border-radius: 8px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  transition: border-color 0.2s ease, background 0.2s ease;
-}
-
-.admin-v2-vitals-camera:hover {
-  border-color: var(--vc-data-live);
-  background: color-mix(in srgb, var(--vc-data-live) 8%, transparent);
-}
-
-.admin-v2-patient-status {
-  padding: 0.2rem 0.65rem;
-  border-radius: 999px;
-  font-size: 0.7rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  border: 1px solid transparent;
-}
-
-.admin-v2-patient-status.active {
-  background: transparent;
-  color: var(--vc-state-complete);
-  border-color: color-mix(in srgb, var(--vc-state-complete) 50%, transparent);
-}
-
-.admin-v2-patient-status.inactive {
-  background: transparent;
-  color: var(--vc-text-secondary);
-  border-color: color-mix(in srgb, var(--vc-text-secondary) 40%, transparent);
-}
-
-/* Due Counters — four category badges (no icons) */
-.admin-v2-due-counters {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 0.75rem;
-}
-
-.admin-v2-due-item {
-  background: var(--vc-bg-base);
-  border: 1px solid var(--vc-line-hairline);
-  border-radius: 8px;
-  padding: 0.75rem 0.5rem;
-  text-align: center;
-  transition: all 0.2s ease;
-  text-decoration: none;
-  color: inherit;
-  cursor: pointer;
-}
-
-.admin-v2-due-item:hover {
-  background: var(--vc-bg-surface);
-  transform: translateY(-1px);
-}
-
-.admin-v2-due-count {
-  font-size: 1.3rem;
-  font-weight: 700;
-  margin: 0;
-  line-height: 1.1;
-  color: var(--vc-text-primary);
-}
-
-.admin-v2-due-label {
-  font-size: 0.62rem;
-  color: var(--vc-text-secondary);
-  margin: 0.25rem 0 0 0;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-}
-
-/* Due-counter colour (state, not category) is owned by vc-dashboard.css,
-   which always loads with the only page that renders them. */
-
-/* Patient Actions */
-.admin-v2-patient-actions {
-  display: flex;
-  gap: 0.5rem;
-  margin-top: 1rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--vc-line-hairline);
-}
-
 .admin-v2-btn {
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--vc-line-hairline);
@@ -941,45 +734,6 @@
   color: var(--vc-text-secondary);
 }
 
-/* Tablet / embedded iPad (above the 768px mobile cutoff but still tight): the
-   full-size summary cards wrap into two rows and eat vertical space above the
-   patient list. Condense them into a single compact row of four (icon + value
-   stacked, smaller label kept). The ≤768px mobile block below handles phones. */
-@media (min-width: 769px) and (max-width: 1150px) {
-  .admin-v2-dashboard .admin-v2-summary-stats {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0.5rem;
-    margin-bottom: 1rem;
-  }
-  .admin-v2-dashboard .admin-v2-summary-stats .admin-v2-stat-card {
-    padding: 0.6rem 0.4rem;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    gap: 0.3rem;
-    min-width: 0;
-    box-sizing: border-box;
-  }
-  .admin-v2-dashboard .admin-v2-summary-stats .admin-v2-stat-icon {
-    width: 36px;
-    height: 36px;
-  }
-  .admin-v2-dashboard .admin-v2-summary-stats .admin-v2-stat-icon svg {
-    width: 20px;
-    height: 20px;
-  }
-  .admin-v2-dashboard .admin-v2-summary-stats .admin-v2-stat-info h4 {
-    margin: 0;
-    font-size: 1.2rem;
-    line-height: 1.1;
-  }
-  .admin-v2-dashboard .admin-v2-summary-stats .admin-v2-stat-info p {
-    margin: 0.1rem 0 0 0;
-    font-size: 0.7rem;
-    line-height: 1.1;
-  }
-}
-
 /* Section Header */
 .admin-v2-section-header {
   display: flex;
@@ -1003,10 +757,6 @@
 
   .admin-v2-main {
     margin-left: 200px;
-  }
-
-  .admin-v2-patients-grid {
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   }
 }
 
@@ -1127,29 +877,6 @@
     -webkit-overflow-scrolling: touch;
   }
 
-  .admin-v2-patients-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .admin-v2-due-counters {
-    grid-template-columns: repeat(4, 1fr);
-    gap: 0.4rem;
-  }
-
-  /* Keep all four badges on one row on mobile: tighten padding/labels */
-  .admin-v2-due-item {
-    padding: 0.6rem 0.2rem;
-  }
-
-  .admin-v2-due-count {
-    font-size: 1.15rem;
-  }
-
-  .admin-v2-due-label {
-    font-size: 0.52rem;
-    letter-spacing: 0.2px;
-  }
-
   .admin-v2-topnav-links {
     overflow-x: auto;
     padding-bottom: 0.25rem;
@@ -1170,25 +897,6 @@
     flex: 1 1 auto;
     min-width: 0;
     justify-content: center;
-  }
-
-  .admin-v2-patient-info {
-    min-width: 0;
-  }
-
-  /* Keep patient card actions on one row at phone widths. */
-  .admin-v2-patient-actions {
-    flex-wrap: nowrap;
-  }
-
-  .admin-v2-patient-actions .admin-v2-btn,
-  .admin-v2-patient-actions .em-cancel,
-  .admin-v2-patient-actions .em-submit {
-    flex: 1 1 0;
-    min-width: 0;
-    padding-left: 0.5rem;
-    padding-right: 0.5rem;
-    white-space: nowrap;
   }
 }
 
@@ -2695,37 +2403,6 @@ body.printing-schedule .admin-v2-schedule-prn-add {
      so the filter bar would otherwise sit flush against it. */
   .admin-v2-monitoring .admin-v2-schedule-nav + * {
     margin-top: 0.5rem;
-  }
-
-  /* Dashboard summary stats on mobile: same style as schedule - small cards, icon + value only */
-  .admin-v2-dashboard .admin-v2-summary-stats {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0.4rem;
-    margin-bottom: 1rem;
-  }
-  .admin-v2-dashboard .admin-v2-summary-stats .admin-v2-stat-card {
-    padding: 0.5rem 0.25rem;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.25rem;
-    min-width: 0;
-    box-sizing: border-box;
-  }
-  .admin-v2-dashboard .admin-v2-summary-stats .admin-v2-stat-info p {
-    display: none;
-  }
-  .admin-v2-dashboard .admin-v2-summary-stats .admin-v2-stat-info h4 {
-    margin: 0;
-    font-size: 0.9rem;
-  }
-  .admin-v2-dashboard .admin-v2-summary-stats .admin-v2-stat-icon {
-    width: 36px;
-    height: 36px;
-  }
-  .admin-v2-dashboard .admin-v2-summary-stats .admin-v2-stat-icon svg {
-    width: 20px;
-    height: 20px;
   }
 
   /* Medications summary stats on mobile: same compact style (icon + value only), no overlap */

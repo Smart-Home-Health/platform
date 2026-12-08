@@ -22,7 +22,7 @@ test.use({ viewport: { width: 320, height: 740 }, hasTouch: true, timezoneId: 'A
 
 const diaperChange = { source: 'nutrition_output', id: 4, label: 'Diaper change', note: 'Urine · wet · Stool · soiled' };
 
-test('patient card opens the correct diary and captures, corrects and prints an EEG event', async ({ page }) => {
+test('a care profile opens the correct diary and captures, corrects and prints an EEG event', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-11-24T02:32:14Z'));
   await page.addInitScript(() => sessionStorage.setItem('adminSelectedPatientId', '1'));
   await page.routeWebSocket('**/ws/sensors', () => {});
@@ -100,15 +100,15 @@ test('patient card opens the correct diary and captures, corrects and prints an 
   });
 
   await page.goto('/care');
-  const actions = page.locator('.admin-v2-patient-actions').nth(1);
-  const links = actions.getByRole('link');
-  await expect(links).toHaveText(['Details', 'Diary', 'Schedule']);
-  const boxes = await links.evaluateAll(nodes => nodes.map(a => {
-    const rect = a.getBoundingClientRect();
-    return { y: rect.y, right: rect.right, fits: a.scrollWidth <= a.clientWidth + 1 };
-  }));
-  expect(boxes.every(b => b.y === boxes[0].y && b.right <= 320 && b.fits)).toBe(true);
-  await links.nth(1).tap();
+  const card = page.getByRole('article', { name: 'Avery Green' });
+  await expect(card.getByRole('link', { name: 'Diary' })).toHaveCount(0);
+  await card.getByRole('button', { name: 'Avery Green', exact: true }).tap();
+  const sections = page.getByRole('dialog', { name: 'Avery Green' });
+  await expect(sections.getByRole('link')).toHaveText(['Details', 'Diary', 'Calendar', 'Schedule']);
+  for (const link of await sections.getByRole('link').all()) {
+    await expect(link).toBeInViewport({ ratio: 1 });
+  }
+  await sections.getByRole('link', { name: 'Diary' }).tap();
   await expect(page).toHaveURL(/\/care\/diary\?patient=2$/);
   await page.getByRole('button', { name: 'New diary' }).tap();
   const dialog = page.getByRole('dialog');

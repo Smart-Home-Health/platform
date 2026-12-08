@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Setup, profile pickers, care screens, and reports now use family-friendly wording. Choose **Add care profile** to start tracking someone’s care.
+- The **People** dashboard shows due totals in one row and stacks compact profile cards on phones. Tap a count to open that section, or tap a name or **⋯** for Details, Diary, Calendar, and Schedule. Each card shows available readings, the time they were taken, alerts, and a shortcut to its camera.
+- The care calendar opens directly on the month and selected week.
 
 Migration 066 updates built-in labels and setup notes on existing installations. Notes and labels that families have edited keep their wording.
 

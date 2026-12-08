@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import AdminV2Layout from './AdminV2Layout';
 import PatientGate from './components/PatientGate';
@@ -30,7 +31,13 @@ import './settings/settings-page.css';
 
 const AdminV2Monitoring = () => {
   const location = useLocation();
-  const { selectedPatient } = useAdminPatient();
+  const { selectedPatient, patients, selectPatient, loadingPatients } = useAdminPatient();
+  const requestedId = new URLSearchParams(location.search).get('patient');
+  const linkedProfile = requestedId && patients?.find(person => String(person.id) === requestedId);
+  const resolvingProfile = requestedId && (!linkedProfile || selectedPatient?.id !== linkedProfile.id);
+  useEffect(() => {
+    if (linkedProfile && linkedProfile.id !== selectedPatient?.id) selectPatient(linkedProfile);
+  }, [linkedProfile, selectedPatient?.id, selectPatient]);
 
   const isTimelineView = location.pathname.includes('/care/monitoring/timeline');
   const isVentilatorView = location.pathname.includes('/care/monitoring/ventilator');
@@ -50,6 +57,9 @@ const AdminV2Monitoring = () => {
   };
 
   const renderContent = () => {
+    if (resolvingProfile) {
+      return <p>{loadingPatients || linkedProfile ? 'Loading care profile…' : 'Care profile unavailable.'}</p>;
+    }
     if (!selectedPatient) {
       return <PatientGate message="Whose monitoring alerts and history would you like to see?" />;
     }
@@ -76,6 +86,7 @@ const AdminV2Monitoring = () => {
 
     return (
       <AlertsList
+        key={selectedPatient.id}
         patientId={selectedPatient.id}
         onAlertAcknowledge={() => {}}
       />
@@ -89,7 +100,7 @@ const AdminV2Monitoring = () => {
           <div className="cfg-pagehead">
             <div className="cfg-pagehead-text">
               <h1 className="cfg-h1">Monitoring</h1>
-              {selectedPatient && (
+              {selectedPatient && !resolvingProfile && (
                 <p className="cfg-pagehead-desc">
                   {subtitle()} for {selectedPatient.first_name} {selectedPatient.last_name}
                 </p>

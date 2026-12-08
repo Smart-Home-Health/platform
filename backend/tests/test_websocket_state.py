@@ -64,3 +64,51 @@ def test_two_patients_get_independent_flags():
     flags = {pid: reading_alarm_flags(r, **LIMITS) for pid, r in readings.items()}
     assert flags[1]["alarm"] is False
     assert flags[2]["alarm"] is True
+
+
+def test_profile_snapshots_keep_panel_state_and_the_latest_oximeter_sample():
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+    from bus import EventBus
+    from events import AlarmPanelState, SensorUpdate
+    from modules.websocket_module import WebSocketModule
+
+    async def run():
+        bus = EventBus()
+        module = WebSocketModule(bus)
+        tasks = [asyncio.create_task(module._subscribe_to_sensor_updates()),
+                 asyncio.create_task(module._subscribe_to_alarm_updates())]
+        await asyncio.sleep(0)
+        now = datetime.now(timezone.utc)
+        later = now + timedelta(seconds=20)
+
+        async def send(event):
+            await bus.publish(event)
+            await asyncio.sleep(0)
+
+        try:
+            await send(AlarmPanelState(ts=now, alarm1=True, alarm2=False, patient_id=1))
+            assert module.patient_readings[1]["alarm1"] and "ts" not in module.patient_readings[1]
+            await send(SensorUpdate(ts=now, values={"spo2": 85, "bpm": 98, "perf": 2}, patient_id=1))
+            await send(SensorUpdate(ts=later, values={"body_temp": 98.4}, patient_id=1))
+            await send(SensorUpdate(ts=now - timedelta(seconds=2), values={"spo2": 98}, patient_id=1))
+            await send(SensorUpdate(ts=now, values={"spo2": 97}, patient_id=2))
+            reading = module.patient_readings[1]
+            assert (reading["spo2"], reading["bpm"], reading["perfusion"]) == (85, 98, 2)
+            assert reading["body_temp"] == 98.4 and reading["ts"] == now.isoformat()
+            assert reading["alarm1"] and not reading["alarm2"]
+            assert "alarm1" not in module.patient_readings[2]
+
+            await send(AlarmPanelState(ts=later, alarm1=False, alarm2=False, patient_id=1))
+            await send(AlarmPanelState(ts=now, alarm1=True, alarm2=True, patient_id=1))
+            await send(SensorUpdate(ts=later, values={"spo2": -1}, patient_id=1))
+            reading = module.patient_readings[1]
+            assert not reading["alarm1"] and not reading["alarm2"]
+            assert reading["spo2"] == -1 and "bpm" not in reading and "perfusion" not in reading
+            assert reading["ts"] == later.isoformat()
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    asyncio.run(run())
