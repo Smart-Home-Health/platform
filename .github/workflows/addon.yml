@@ -19,7 +19,7 @@ on:
         required: true
         type: string
       confirmation:
-        description: Type publish-0.8.4 after reviewing both image candidates
+        description: Type publish-0.8.5 after reviewing both image candidates
         required: true
         type: string
 
@@ -28,19 +28,19 @@ permissions:
   actions: read
 
 concurrency:
-  group: addon-promotion-0.8.4
+  group: addon-promotion-0.8.5
   cancel-in-progress: false
 
 env:
-  RELEASE_VERSION: 0.8.4
-  ACCEPTED_SOURCE: d34fddd874e0596a05bfc1a40d0db08f0939ef04
-  AMD64_RUN: '47214444229'
-  AMD64_ARCHIVE_SHA256: 5f6617af98c91691f8de553bea5629968582ae0c69a1a3ae5a67ace0af753704
-  AMD64_IMAGE_ID: sha256:11959dd32f1b175707da490d760a723e39fcf8116ab84f7f8c8c6d21088ea413
+  RELEASE_VERSION: 0.8.5
+  ACCEPTED_SOURCE: 70857a99587f0299ee2d3c2854a90616c4d78757
+  AMD64_RUN: '48197794256'
+  AMD64_ARCHIVE_SHA256: 5b96e419114eb3d38b2fc1283e7d0c06f952f37783f5af1911148d9e070534bb
+  AMD64_IMAGE_ID: sha256:c64cddf26dc243da9fdc365dfc593a7629b80cecbc078d87b3666d204fa5eb30
 
 jobs:
   promote:
-    if: inputs.confirmation == 'publish-0.8.4'
+    if: inputs.confirmation == 'publish-0.8.5'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -75,9 +75,9 @@ jobs:
           allowed = {'.github/workflows/addon.yml', '.github/workflows/release.yml',
                      '.github/workflows/rehearsal-addon.yml', 'addon/config.yaml', 'addon/CHANGELOG.md'}
           source = os.environ['ACCEPTED_SOURCE']
-          need(re.search(r'^version: "0\.8\.4"$', pathlib.Path('addon/config.yaml').read_text(), re.M), 'Wrong release manifest')
+          need(re.search(r'^version: "0\.8\.5"$', pathlib.Path('addon/config.yaml').read_text(), re.M), 'Wrong release manifest')
           need(set(git('diff', '--name-only', source, 'HEAD').splitlines()) <= allowed, 'Unreviewed runtime-source delta')
-          tag_status = subprocess.run(['git', 'show-ref', '--verify', '--quiet', 'refs/tags/v0.8.4']).returncode
+          tag_status = subprocess.run(['git', 'show-ref', '--verify', '--quiet', 'refs/tags/v0.8.5']).returncode
           need(tag_status == 1, 'Release source tag already exists or could not be checked')
           plan = []
           repo = os.environ['GITHUB_REPOSITORY']
