@@ -116,7 +116,7 @@ def register_admin_mcp(app, session_factory=SessionLocal):
         return CallToolResult(structured_content=result, content=[TextContent(type="text", text=json.dumps(result))])
 
     server = Server(
-        "Smart Home Health", version="0.8.4",
+        "Smart Home Health", version="0.8.5",
         instructions=("Read get_calendar, get_medication_plan, get_providers, or get_businesses before writing. "
                       "Use the care profile ID and revision from the directory or plan being changed. "
                       "Providers belong to one care profile. Businesses are shared across the account. "

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.5
 
 - Setup, profile pickers, care screens, and reports now use family-friendly wording. Choose **Add care profile** to start tracking someone’s care.
 - The **People** dashboard shows due totals in one row and stacks compact profile cards on phones. Tap a count to open that section, or tap a name or **⋯** for Details, Diary, Calendar, and Schedule. Each card shows available readings, the time they were taken, alerts, and a shortcut to its camera.
