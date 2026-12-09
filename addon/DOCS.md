@@ -42,18 +42,19 @@ Open it from the sidebar once started (the "Health Hub" panel).
 
 <a id="medication-plan-tools-for-keywright"></a>
 <a id="calendar-and-medication-plan-tools-for-keywright"></a>
+<a id="patient-administration-tools-for-keywright"></a>
 
-### Patient administration tools for Keywright
+### Care profile tools for Keywright
 
-The optional MCP endpoint lets a broker manage one patient’s care calendar, providers,
-medication plan, and the business directory shared by that patient’s account. The medication tools are `get_medication_plan`,
+The optional MCP endpoint lets a broker manage the calendar, providers, and medications for one
+care profile, along with the business directory shared by its account. The medication tools are `get_medication_plan`,
 `add_medication`, `retire_medication`, `set_medication_schedule`, and
 `replace_medications`. Caregivers continue to record doses, care tasks and
 food in Health Hub.
 
 | Add-on option | Standalone environment variable | Value |
 | --- | --- | --- |
-| `mcp_patient_id` | `SHH_MCP_PATIENT_ID` | Select the patient in Medications and use the numeric `patient` parameter in the page URL. |
+| Care profile ID for MCP tools (`mcp_patient_id`) | `SHH_MCP_PATIENT_ID` | Choose the care profile in Medications and use the numeric `patient` parameter in the page URL. |
 | `mcp_host` | `SHH_MCP_HOST` | HTTP Host received by the backend, including any non-default port. For `https://health.example.net/mcp` behind a proxy that preserves Host, use `health.example.net`. |
 | `mcp_token` | `SHH_MCP_TOKEN` | A dedicated random bearer token. Generate one with `openssl rand -hex 32`. |
 
@@ -66,16 +67,16 @@ food in Health Hub.
 3. Discover the tools and read the directory, calendar, or medication plan you want to change.
 
    ```sh
-   kw tool health-hub --list -r "Inspect patient administration tools"
+   kw tool health-hub --list -r "Inspect care profile tools"
    kw tool health-hub get_calendar -r "Read this week's care calendar"
    kw tool health-hub get_medication_plan -r "Read the medication plan before editing"
-   kw tool health-hub get_providers -r "Read this patient's care team"
+   kw tool health-hub get_providers -r "Read the care team for this profile"
    kw tool health-hub get_businesses -r "Read the household business directory"
    ```
 
 `get_calendar` opens the current week. Supply `start` and `end` as local dates to
 read another period of up to 93 days, including dates months ahead. The end date
-is exclusive. The response includes the patient ID, calendar revision, eligible
+is exclusive. The response includes the care profile ID, calendar revision, eligible
 caregiver IDs, care category keys, and occurrences with their underlying entry IDs.
 
 - Use `create_calendar_entry` with the returned `patient_id` and `revision` plus an `entry`.
@@ -88,7 +89,7 @@ caregiver IDs, care category keys, and occurrences with their underlying entry I
   `delete_calendar_entry`. Both operations affect the whole entry, including every occurrence of a recurring series.
 
 After a calendar change or a lost response, read the calendar again. The revision
-covers the patient’s entire calendar, including entries outside the requested period.
+covers the entire care profile calendar, including entries outside the requested period.
 
 For directory writes, pass the `patient_id` and `revision` from the corresponding read tool.
 
@@ -99,7 +100,7 @@ For directory writes, pass the `patient_id` and `revision` from the correspondin
 
 Send only the fields to change when editing. To associate a provider with a practice, use its active business ID.
 Deleting a provider or business deactivates it and preserves existing references. Business changes apply across the
-patient’s account. Read the affected directory again before the next write or after a stale-revision response.
+account that owns the care profile. Read the affected directory again before the next write or after a stale-revision response.
 On upgrades, businesses on single-account installations become available automatically. On multi-account installations,
 MCP includes legacy businesses whose existing links identify a single owner. Shared or unassigned legacy records
 remain accessible from the app’s business directory.
@@ -173,10 +174,10 @@ login (fetched through the Supervisor API), each marked *Linked*, *Opened the
 app*, or *Never opened the app*. For anyone not yet linked you can:
 
 - **Link** them to an existing app profile,
-- **Create profile** — a one-step import: pick roles (and patients); no
-  password is set because their HA login signs them in. A password or PIN can
+- **Set up sign-in** — choose their roles and the care profiles they can access.
+  Their Home Assistant login signs them in. A password or PIN can
   be added later for shared devices.
-- **Add as patient** — creates a patient record with the name prefilled.
+- **Add care profile** — create a care profile or link an existing one to their Home Assistant identity.
 
 Running outside Home Assistant (Docker Compose), the Supervisor API isn't
 available; the list falls back to HA users who have opened the app at least
@@ -202,7 +203,7 @@ topics are still managed in the app's own settings.
 
 Open **Profile → Connections → Frigate NVR** and tap **+**. Health Hub detects
 Frigate recorder add-ons installed on the same Home Assistant system. Select a
-running recorder, then choose the patient's camera. The live preview is
+running recorder, then choose the camera for this care profile. The live preview is
 video-only. Snapshots and available recording clips use the same internal
 connection, so you can leave Frigate's web port unpublished.
 

@@ -65,7 +65,7 @@ for (const mobile of [false, true]) {
     await expect(page).toHaveURL(/\/live\?patient=2$/);
     await expect.poll(() => historyPatients).toContain('2');
     expect(historyPatients).not.toContain('1');
-    await expect(page.getByText('Select Patient', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Choose a care profile' })).toHaveCount(0);
     await expect.poll(() => Boolean(liveSocket)).toBe(true);
     liveSocket.send(JSON.stringify({ type: 'sensor_update', state: { patient_readings: sample } }));
     await expect(page.locator('.ld-tile-value').first()).toHaveText('97');
@@ -75,6 +75,7 @@ for (const mobile of [false, true]) {
     await page.getByRole('button', { name: 'Switch to 12-hour time' }).click();
     await expect(clock).toHaveText('1:55:00 PM');
     if (!mobile) {
+      await expect(page.getByRole('button', { name: /Care profile.*Robin Gray/i })).toHaveAttribute('title', 'Switch profile');
       await expect(page.locator('.ld-charts .recharts-xAxis').getByText('1:55 PM')).toBeVisible();
       const oxygenChart = page.locator('.ld-chart').first();
       await oxygenChart.locator('.recharts-wrapper').hover();

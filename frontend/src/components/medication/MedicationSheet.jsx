@@ -247,7 +247,7 @@ export default function MedicationSheet({
         <label className="ms-check">
           <input type="checkbox" checked={form.is_global}
                  onChange={(e) => setForm((f) => ({ ...f, is_global: e.target.checked }))} />
-          <span>Available to every patient, not just this one</span>
+          <span>Make this medication available to all care profiles</span>
         </label>
       )}
     </>

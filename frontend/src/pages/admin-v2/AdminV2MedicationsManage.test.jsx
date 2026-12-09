@@ -72,7 +72,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('editing a medication schedule', () => {
   it('loads the assigned patient and local weekdays, then updates the same paused row', async () => {
     const writes = await manage(weekly('22:00', [0, 3]));
-    expect(screen.getByLabelText(/^Patient/)).toHaveValue('2');
+    expect(screen.getByLabelText(/^Care profile/i)).toHaveValue('2');
     expect(screen.getByLabelText('Time')).toHaveValue('22:00');
     expect(button('Sun')).toHaveAttribute('aria-pressed', 'true');
     expect(button('Wed')).toHaveAttribute('aria-pressed', 'true');
@@ -109,7 +109,7 @@ describe('editing a medication schedule', () => {
     fireEvent.click(button('Save Changes'));
     await screen.findByText('Day 5 monthly (UTC)');
     expect(writes[0].payload.cron_expression).toBe('30 14 5 * *');
-    expect(screen.getByLabelText(/^Patient/)).toHaveValue('1');
+    expect(screen.getByLabelText(/^Care profile/i)).toHaveValue('1');
     expect(screen.getByLabelText(/Mark missed after/)).toHaveValue(null);
     fireEvent.click(button('Fri'));
     fireEvent.click(button('Add Schedule'));

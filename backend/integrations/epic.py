@@ -60,7 +60,7 @@ logger = logging.getLogger("integrations.epic")
 # Epic's full public directory (open.epic.com/MyApps/Endpoints) can be wired in later.
 EPIC_ENDPOINTS: Dict[str, Dict[str, str]] = {
     "sandbox": {
-        "name": "Epic Sandbox (test patients)",
+        "name": "Epic Sandbox (sample records)",
         "fhir_base_url": "https://fhir.epic.com/interconnect-fhir-oauth/api/FHIR/R4",
         "authorize_url": "https://fhir.epic.com/interconnect-fhir-oauth/oauth2/authorize",
         "token_url": "https://fhir.epic.com/interconnect-fhir-oauth/oauth2/token",
@@ -477,7 +477,7 @@ def parse_allergy(a: Dict[str, Any]) -> Dict[str, Any]:
 class EpicIntegration(BaseIntegration):
     slug = "epic"
     name = "Epic (MyChart)"
-    description = "Import records from your hospital's Epic system via FHIR patient access — labs, imaging reports, conditions, allergies, vitals."
+    description = "Import labs, imaging reports, conditions, allergies, and vitals from your hospital’s Epic system."
     auth_type = "oauth2"
     supported_vitals = [
         VitalType.HEART_RATE.value,
@@ -642,7 +642,7 @@ class EpicIntegration(BaseIntegration):
     def _patient_id(self) -> str:
         pid = (self.credentials or {}).get("epic_patient_id")
         if not pid:
-            raise SyncError("No Epic patient id in credentials")
+            raise SyncError("Epic did not provide an ID for the linked health record")
         return pid
 
     async def _search(self, client: httpx.AsyncClient, headers: Dict[str, str],

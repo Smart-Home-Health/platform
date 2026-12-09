@@ -389,7 +389,7 @@ const AdminV2ReportsOvernight = () => {
 
   const body = () => {
     if (!selectedPatient) {
-      return <div className="rpt-empty">Select a patient to see the overnight report</div>;
+      return <div className="rpt-empty">Whose overnight report would you like to see?</div>;
     }
     if (error) return <div className="rpt-error">{error}</div>;
     if (loading && !data) return <div className="rpt-empty">Loading…</div>;

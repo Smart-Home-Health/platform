@@ -51,7 +51,7 @@ describe('AdminV2Mqtt', () => {
   it('renders three vc sections rather than shadcn cards', async () => {
     await renderPage();
     expect([...document.querySelectorAll('.cfg-title')].map(t => t.textContent))
-      .toEqual(['Connection', 'Home Assistant discovery', 'Per-patient settings']);
+      .toEqual(['Connection', 'Home Assistant discovery', 'Care profile settings']);
     expect(document.querySelector('.tw')).not.toBeInTheDocument();
   });
 
@@ -108,7 +108,7 @@ describe('AdminV2Mqtt', () => {
 
   it('links through to the per-patient settings', async () => {
     await renderPage();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Go to Patients/i })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Go to care profiles/i })); });
     expect(navigate).toHaveBeenCalledWith('/care/configuration/patients');
   });
 });

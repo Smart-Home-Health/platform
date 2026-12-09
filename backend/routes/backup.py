@@ -49,7 +49,7 @@ def export_patient(
     _: User = Depends(_require_system_admin),
 ):
     if db.query(Patient.id).filter(Patient.id == patient_id, Patient.account_id == account_id).first() is None:
-        raise HTTPException(status_code=404, detail="Patient not found")
+        raise HTTPException(status_code=404, detail="Care profile not found")
     try:
         archive_bytes, filename = export_patient_to_targz(db, patient_id, account_id)
     except ValueError as e:

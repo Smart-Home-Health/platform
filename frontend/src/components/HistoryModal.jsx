@@ -36,7 +36,7 @@ const HistoryModal = ({ onClose }) => {
         <span className="mp-modal-title-sub">
           {selectedPatient
             ? `${[selectedPatient.first_name, selectedPatient.last_name].filter(Boolean).join(' ')} · History`
-            : 'No patient selected'}
+            : 'No care profile selected'}
         </span>
       </span>
     }>
@@ -44,7 +44,7 @@ const HistoryModal = ({ onClose }) => {
           vitals queries have nothing to scope to. */}
       {selectedPatient
         ? <VitalsHistoryPanel patientId={selectedPatient.id} />
-        : <div className="vh-empty">Select a patient to see recorded vitals</div>}
+        : <div className="vh-empty">Choose a care profile to see recorded vitals.</div>}
     </ModalBase>
   );
 };

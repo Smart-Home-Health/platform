@@ -73,7 +73,7 @@ export default function DashboardNavDrawer({
 
         {patientName && (
           <div className="dn-patient">
-            <span className="dn-patient-label">Patient</span>
+            <span className="dn-patient-label">Care profile</span>
             <span className="dn-patient-name">{patientName}</span>
           </div>
         )}

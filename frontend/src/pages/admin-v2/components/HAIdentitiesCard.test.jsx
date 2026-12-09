@@ -96,8 +96,8 @@ describe('HAIdentitiesCard directory mode', () => {
     expect(screen.getByText('Never opened the app')).toBeInTheDocument();
     expect(screen.getByText('HA owner')).toBeInTheDocument();
     expect(screen.getByText('Not in Home Assistant')).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Create profile' }).length).toBe(2);
-    expect(screen.getAllByRole('button', { name: 'Add as patient' }).length).toBe(2);
+    expect(screen.getAllByRole('button', { name: 'Set up sign-in' }).length).toBe(2);
+    expect(screen.getAllByRole('button', { name: 'Add care profile' }).length).toBe(2);
     // Remove only offered for the stale seen row.
     expect(screen.getAllByRole('button', { name: 'Remove' }).length).toBe(1);
   });
@@ -108,11 +108,11 @@ describe('HAIdentitiesCard directory mode', () => {
       users: [{ ha_user_id: HA_C, name: '日本語', username: null, status: 'never_opened', in_directory: true }],
     });
     await renderCard();
-    fireEvent.click(screen.getByRole('button', { name: 'Create profile' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Set up sign-in' }));
     expect(screen.getByDisplayValue(`ha_${HA_C.slice(0, 8)}`)).toBeInTheDocument();
   });
 
-  it('hides "Add as patient" once the HA login produced a patient', async () => {
+  it('hides the care profile action after a care profile is linked', async () => {
     getHaDirectory.mockResolvedValue({
       available: true,
       users: [{
@@ -121,10 +121,10 @@ describe('HAIdentitiesCard directory mode', () => {
       }],
     });
     await renderCard();
-    expect(await screen.findByText('Patient: Elijah Carty')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Add as patient' })).not.toBeInTheDocument();
+    expect(await screen.findByText('Care profile: Elijah Carty')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add care profile' })).not.toBeInTheDocument();
     // The other actions stay available.
-    expect(screen.getByRole('button', { name: 'Create profile' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Set up sign-in' })).toBeInTheDocument();
   });
 
   it('imports an HA user with chosen roles, then assigns patients and refreshes', async () => {
@@ -134,15 +134,15 @@ describe('HAIdentitiesCard directory mode', () => {
     const onUsersChanged = vi.fn();
     await renderCard({ onUsersChanged });
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Create profile' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Set up sign-in' })[0]);
     // Prefilled from the HA name.
     expect(screen.getByDisplayValue('Nurse Nancy')).toBeInTheDocument();
     expect(screen.getByDisplayValue('nurse_nancy')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Caregiver'));
     fireEvent.click(screen.getByText('Eli C'));
-    // Dialog renders after the rows, so the last "Create profile" is the submit.
-    fireEvent.click(screen.getAllByRole('button', { name: 'Create profile' }).at(-1));
+    // Dialog renders after the rows, so the last "Set up sign-in" is the submit.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Set up sign-in' }).at(-1));
 
     await waitFor(() => expect(importHaUser).toHaveBeenCalledWith({
       ha_user_id: HA_B, username: 'nurse_nancy', full_name: 'Nurse Nancy', role_ids: [2],
@@ -160,10 +160,10 @@ describe('HAIdentitiesCard directory mode', () => {
     const onPatientsChanged = vi.fn();
     await renderCard({ onPatientsChanged });
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Add as patient' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add care profile' })[0]);
     expect(screen.getByDisplayValue('Nurse')).toBeInTheDocument();
     expect(screen.getByDisplayValue('Nancy')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Add patient' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create care profile' }));
 
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith(
       'http://api/api/patients',

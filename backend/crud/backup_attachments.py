@@ -137,7 +137,7 @@ export must never silently omit a missing file.
                 if row.get("account_id") not in (None, account_id):
                     raise ValueError("Attachment belongs to another account")
                 if row.get("patient_id") != patient_id:
-                    raise ValueError("Attachment belongs to another patient")
+                    raise ValueError("Attachment belongs to another care profile")
                 source = Path(row["file_path"])
                 root = doc_root / str(row.get("account_id") or "0") / str(patient_id)
                 # Assigning an account to a legacy document does not move its
@@ -242,7 +242,7 @@ class AttachmentRestore:
 
     def restore(self, contents, new_patient_id, account_id, vent_import_id_map):
         if self._manifest is None:
-            self.warnings.append("Legacy backup contains no attachment payloads; patient photos, "
+            self.warnings.append("This older backup has no attachments. Profile photos, "
                                  "documents and original ventilator uploads cannot be recovered.")
             for row in contents.get("patient.json", []):
                 row["avatar_photo"] = None

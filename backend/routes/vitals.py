@@ -539,7 +539,7 @@ async def get_vital_ranges(
     safety feature that must work wherever recording works.
     """
     if not _get_scoped_patient(db, patient_id, account_id):
-        raise HTTPException(status_code=404, detail="Patient not found")
+        raise HTTPException(status_code=404, detail="Care profile not found")
     return _ranges_response(db, patient_id)
 
 
@@ -552,7 +552,7 @@ async def put_vital_ranges(
 ):
     from crud.vitals import upsert_patient_vital_ranges
     if not _get_scoped_patient(db, body.patient_id, account_id):
-        raise HTTPException(status_code=404, detail="Patient not found")
+        raise HTTPException(status_code=404, detail="Care profile not found")
     upsert_patient_vital_ranges(db, body.patient_id,
                                 [r.model_dump() for r in body.ranges],
                                 set_by=getattr(current_user, 'id', None))
@@ -583,7 +583,7 @@ async def capture_vitals(
 
     patient = _get_scoped_patient(db, body.patient_id, account_id)
     if not patient:
-        raise HTTPException(status_code=404, detail="Patient not found")
+        raise HTTPException(status_code=404, detail="Care profile not found")
 
     custom_defs = {cd.name: cd for cd in db.query(CustomVitalDefinition).filter(
         CustomVitalDefinition.patient_id == body.patient_id).all()}
@@ -592,7 +592,7 @@ async def capture_vitals(
             raise HTTPException(status_code=422, detail={
                 "code": "unknown_vital",
                 "errors": [{"vital_key": r.vital_key,
-                            "message": f"Unknown vital '{r.vital_key}' for this patient."}]})
+                            "message": f"Unknown vital '{r.vital_key}' for this care profile."}]})
 
     resolved = resolve_ranges(db, body.patient_id)
 
@@ -833,7 +833,7 @@ def get_vital_history_paginated(vital_type: str, page: int = 1, page_size: int =
 
 @router.get("/custom-definitions")
 def get_custom_vital_definitions(
-    patient_id: int = Query(..., description="Patient ID"),
+    patient_id: int = Query(..., description="Care profile ID"),
     db: Session = Depends(get_db),
     account_id=Depends(get_current_account_id),
 ):
@@ -842,7 +842,7 @@ def get_custom_vital_definitions(
     # monitoring mode (read-restricted sessions). Auth via middleware; the
     # patient must belong to the caller's account.
     if not _get_scoped_patient(db, patient_id, account_id):
-        return JSONResponse(status_code=404, content={"detail": "Patient not found"})
+        return JSONResponse(status_code=404, content={"detail": "Care profile not found"})
     defs = db.query(CustomVitalDefinition).filter(
         CustomVitalDefinition.patient_id == patient_id
     ).order_by(CustomVitalDefinition.created_at).all()
@@ -862,9 +862,9 @@ def create_custom_vital_definition(
     display_label = body.get("display_label", "").strip() or None
 
     if not patient_id or not name:
-        return JSONResponse(status_code=400, content={"detail": "patient_id and name are required"})
+        return JSONResponse(status_code=400, content={"detail": "Choose a care profile and enter a name for this vital."})
     if not _get_scoped_patient(db, patient_id, account_id):
-        return JSONResponse(status_code=404, content={"detail": "Patient not found"})
+        return JSONResponse(status_code=404, content={"detail": "Care profile not found"})
 
     key = name.lower().replace(" ", "_")
     existing = db.query(CustomVitalDefinition).filter(
@@ -872,7 +872,7 @@ def create_custom_vital_definition(
         CustomVitalDefinition.name == key
     ).first()
     if existing:
-        return JSONResponse(status_code=409, content={"detail": f"Custom vital '{name}' already exists for this patient"})
+        return JSONResponse(status_code=409, content={"detail": f"Custom vital '{name}' already exists for this care profile"})
 
     from datetime import datetime
     definition = CustomVitalDefinition(

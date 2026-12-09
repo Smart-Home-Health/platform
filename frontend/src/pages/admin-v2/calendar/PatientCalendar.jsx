@@ -127,10 +127,6 @@ function CalendarWeek({ patientId }) {
     requestAnimationFrame(() => editorTrigger.current?.focus({ preventScroll: true }));
   }
   return <section className="admin-v2-page cal-page care-add-area" aria-label="Care calendar">
-    <header className="cal-heading">
-      <h1>Care calendar</h1>
-      {data && <p>Times in {data.timezone}</p>}
-    </header>
     {notice && <p className="em-success" role="status">{notice}</p>}
     {error && <div className="em-error cal-error" role="alert">{error}
       {start && <button className="em-cancel" onClick={() => { setSelection(null); setStart(null); }}>Current week</button>}
@@ -143,7 +139,7 @@ function CalendarWeek({ patientId }) {
           <div className="cal-paging">
             <button className="cal-icon" aria-label="Previous week" onClick={() => goToDate(addDays(selected.date, -7))}>
               <ChevronLeftIcon size={18} /></button>
-            <h2>{formatDay(selected.date, monthYear)}</h2>
+            <h1>{formatDay(selected.date, monthYear)}</h1>
             <button className="cal-icon" aria-label="Next week" onClick={() => goToDate(addDays(selected.date, 7))}>
               <ChevronRightIcon size={18} /></button>
           </div>
@@ -193,8 +189,8 @@ export default function PatientCalendar() {
   }, [canRead, requested, patient, selectedPatient, selectPatient]);
   return <AdminV2Layout>
     {canRead ? patient ? <CalendarWeek key={user.id + '/' + patient.id} patientId={patient.id} />
-      : requested ? <p>{loadingPatients ? 'Loading patient…' : 'Patient unavailable.'}</p>
-        : <PatientGate message="Choose a patient to view their care calendar." />
+      : requested ? <p>{loadingPatients ? 'Loading care profile…' : 'Care profile unavailable.'}</p>
+        : <PatientGate message="Whose care calendar would you like to see?" />
       : hasReadAccess && <p>Calendar access is required.</p>}
   </AdminV2Layout>;
 }

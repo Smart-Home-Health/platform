@@ -71,7 +71,7 @@ def subscriber_access(patient_id: int, db: Session = Depends(get_db), current=De
                       account_id=Depends(get_current_account_id)):
     reader = _readers(db, patient_id).filter(User.id == current.id, Patient.account_id == account_id).first()
     if reader is None:
-        raise HTTPException(404, 'Patient calendar not found')
+        raise HTTPException(404, 'Care calendar not found')
     return reader
 
 

@@ -193,7 +193,7 @@ const AdminV2CareTasks = () => {
         ) : !selectedPatient ? (
           <PatientGate
             icon={<CareTasksIcon size={48} />}
-            message="Choose a patient to manage their care tasks"
+            message="Whose care tasks would you like to manage?"
           />
         ) : (
           <>

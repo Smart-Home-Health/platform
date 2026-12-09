@@ -274,8 +274,7 @@ const AdminV2MonitoringVentilator = ({ patientId }) => {
     return (
       <div className="vnt">
         <p className="vnt-setup">
-          This patient has no ventilator integration yet. Add one under
-          Configuration &rsaquo; Integrations to start importing device data.
+          No ventilator is connected to this care profile yet. Add one under Configuration &rsaquo; Integrations to start importing device data.
         </p>
       </div>
     );

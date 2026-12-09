@@ -452,7 +452,7 @@ const AdminV2InventorySetup = () => {
   if (loadingPatients) {
     return (
       <AdminV2Layout>
-        <div className="admin-v2-page"><p className="cfg-loading">Loading patients...</p></div>
+        <div className="admin-v2-page"><p className="cfg-loading">Loading care profiles…</p></div>
       </AdminV2Layout>
     );
   }
@@ -460,7 +460,7 @@ const AdminV2InventorySetup = () => {
     return (
       <AdminV2Layout>
         <div className="admin-v2-page">
-          <PatientGate message="Choose a patient to set up their inventory." />
+          <PatientGate message="Whose inventory would you like to set up?" />
         </div>
       </AdminV2Layout>
     );

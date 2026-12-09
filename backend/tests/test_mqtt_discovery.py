@@ -98,6 +98,17 @@ def test_discovery_device_classes_and_suggested_area(fake_client):
     assert "dev_cla" not in spo2
 
 
+def test_unnamed_profile_keeps_device_id_when_display_name_changes(fake_client, monkeypatch):
+    entry = dict(PATIENT_ENTRY, patient_name="")
+    monkeypatch.setattr(disc, "get_patients_with_mqtt_enabled", lambda: [entry])
+
+    assert disc.send_mqtt_discovery(fake_client)
+    config = _configs(fake_client)["homeassistant/sensor/shh_patient_5_spo2/config"]
+    assert config["dev"]["identifiers"] == ["shh_patient_5"]
+    assert config["dev"]["name"] == "Care profile 5"
+    assert config["name"].startswith("Care profile 5 ")
+
+
 def test_entity_plan_matches_what_discovery_publishes(fake_client):
     """The planner is what the UI counts entities with, so it has to agree with
     the publisher — section for section, name for name."""

@@ -96,7 +96,7 @@ describe('adding a medication', () => {
 
   it('offers scope only when creating, since editing cannot change it', () => {
     renderSheet();
-    expect(screen.getByText(/Available to every patient/)).toBeInTheDocument();
+    expect(screen.getByText(/available to all care profiles/)).toBeInTheDocument();
   });
 });
 
@@ -202,7 +202,7 @@ describe('editing a medication', () => {
   it('does not offer a scope control it cannot apply', () => {
     // is_global is not on the update model, so editing it would no-op.
     renderSheet({ medication: MED });
-    expect(screen.queryByText(/Available to every patient/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/available to all care profiles/)).not.toBeInTheDocument();
   });
 
   it('states usage as the two the record can hold', () => {

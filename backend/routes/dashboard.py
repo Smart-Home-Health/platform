@@ -18,27 +18,45 @@ Dashboard routes - API for admin dashboard data
 """
 import logging
 from datetime import datetime, date, timedelta
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from db import get_db
 from dependencies import require_read_access, get_current_user
-from crud.patients import get_visible_patient_ids
 from models.users import User
-from schemas.patient import Patient
+from schemas.patient import Patient, PatientAccess
+from schemas.monitoring_alert import MonitoringAlert
 from schemas.equipment import Equipment
 from schemas.integration import Integration as IntegrationModel, PatientIntegration
 from crud.medications import get_medication_schedule_counts
+from crud.alert_closure import load_thresholds
 from crud.scheduling import get_care_task_schedule_counts, get_nutrition_schedule_counts
 from models.readers import Reader
+from modules.websocket_module import reading_alarm_flags
+from utils.datetime_utils import utc_now
 
 logger = logging.getLogger("app")
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
 
+def _visible_profiles(db: Session, user: User):
+    profiles = db.query(Patient).filter(Patient.is_active.is_(True))
+    if user.is_superuser:
+        return profiles
+    grants = db.query(PatientAccess.patient_id).filter(
+        PatientAccess.user_id == user.id,
+        PatientAccess.is_active.is_(True),
+        or_(PatientAccess.expires_at.is_(None), PatientAccess.expires_at > utc_now().replace(tzinfo=None)),
+    )
+    return profiles.filter(Patient.account_id.isnot(None), Patient.account_id == user.account_id,
+                           Patient.id.in_(grants))
+
+
 @router.get("/patient-readings")
-async def get_patient_readings(_: bool = Depends(require_read_access)):
+def get_patient_readings(db: Session = Depends(get_db), current_user: User = Depends(get_current_user),
+                         _: bool = Depends(require_read_access)):
     """
     Return current per-patient sensor readings (spo2, bpm, ts) from connected readers.
     Used by care dashboard to show live readings on patient cards.
@@ -47,12 +65,15 @@ async def get_patient_readings(_: bool = Depends(require_read_access)):
         from main import get_modules
         modules = get_modules()
         ws = modules.get("websocket")
-        if not ws or not hasattr(ws, "patient_readings"):
+        if not ws or not getattr(ws, "patient_readings", None):
             return {}
-        return {str(pid): data for pid, data in ws.patient_readings.items()}
+        visible_ids = {pid for pid, in _visible_profiles(db, current_user).with_entities(Patient.id)}
+        thresholds = load_thresholds(db)
+        return {str(pid): {**reading, **reading_alarm_flags(reading, *thresholds)}
+                for pid, reading in ws.patient_readings.copy().items() if pid in visible_ids}
     except Exception as e:
-        logger.error(f"Error getting patient readings: {e}")
-        return {}
+        logger.exception("Could not load dashboard readings")
+        raise HTTPException(503, "Live readings are temporarily unavailable.") from e
 
 
 @router.get("/summary")
@@ -70,20 +91,20 @@ async def get_dashboard_summary(
         today = date.today()
         now = datetime.now()
 
-        allowed_ids = get_visible_patient_ids(db, current_user)
-        if allowed_ids is not None and not allowed_ids:
-            patients = []
-        else:
-            query = db.query(Patient).filter(Patient.is_active == True)
-            if allowed_ids is not None:
-                query = query.filter(Patient.id.in_(allowed_ids))
-            patients = query.order_by(Patient.first_name, Patient.last_name).all()
+        patients = _visible_profiles(db, current_user).order_by(Patient.first_name, Patient.last_name).all()
+        profile_ids = [p.id for p in patients]
+        unreviewed = dict(db.query(MonitoringAlert.patient_id, func.count(MonitoringAlert.id))
+                          .filter(MonitoringAlert.patient_id.in_(profile_ids),
+                                  MonitoringAlert.acknowledged.is_(False))
+                          .group_by(MonitoringAlert.patient_id).all())
 
-        # One query for all Frigate-enabled patient integrations.
+        # The Frigate endpoints open connections in the signed-in household.
         frigate_rows = (
             db.query(PatientIntegration.patient_id, PatientIntegration.settings)
             .join(IntegrationModel, PatientIntegration.integration_id == IntegrationModel.id)
             .filter(
+                PatientIntegration.patient_id.in_(profile_ids),
+                PatientIntegration.account_id == current_user.account_id,
                 PatientIntegration.is_enabled == True,
                 IntegrationModel.slug == "frigate",
             )
@@ -98,7 +119,7 @@ async def get_dashboard_summary(
         # the dashboard card shows the SpO2 vital at all.
         pulse_ox_patient_ids = {
             pid for (pid,) in db.query(Reader.patient_id)
-            .filter(Reader.patient_id != None, Reader.is_active == True)
+            .filter(Reader.patient_id.in_(profile_ids), Reader.is_active.is_(True))
             .distinct()
             .all()
         }
@@ -140,6 +161,7 @@ async def get_dashboard_summary(
                 "has_camera": bool(camera_name),
                 "camera_name": camera_name,
                 "has_pulse_ox": patient.id in pulse_ox_patient_ids,
+                "unreviewed_alerts": unreviewed.get(patient.id, 0),
                 "due_counts": {
                     "medications": meds_due,
                     "tasks": tasks_due,
@@ -172,19 +194,8 @@ async def get_dashboard_summary(
         }
         
     except Exception as e:
-        logger.error(f"Error getting dashboard summary: {e}")
-        return {
-            "patients": [],
-            "summary": {
-                "total_patients": 0,
-                "active_patients": 0,
-                "medications_due": 0,
-                "tasks_due": 0,
-                "equipment_due": 0,
-                "nutrition_due": 0
-            },
-            "error": str(e)
-        }
+        logger.exception("Could not load the dashboard summary")
+        raise HTTPException(503, "The dashboard summary is temporarily unavailable.") from e
 
 
 def get_equipment_due_count(db: Session, patient_id: int, target_date: date) -> int:

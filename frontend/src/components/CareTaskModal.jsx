@@ -149,13 +149,13 @@ const CareTaskModal = ({ patient: selectedPatient, onClose }) => {
           <span className="mp-modal-title-sub">
             {selectedPatient
               ? `${selectedPatient.first_name} ${selectedPatient.last_name} \u00b7 ${tab === 'active' ? 'Active' : 'Schedule'}`
-              : 'No patient selected'}
+              : 'No care profile selected'}
           </span>
         </span>
       }>
         <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
           {!selectedPatient && (
-            <div className="ld-dose-empty">No patient selected</div>
+            <div className="ld-dose-empty">Choose a care profile to see care tasks.</div>
           )}
 
           <PanelViewSwitcher
@@ -236,7 +236,7 @@ const CareTaskModal = ({ patient: selectedPatient, onClose }) => {
         eyebrow="Ad-hoc care task"
         title="Select task"
         hint="Select a task to set when it was done"
-        emptyText="No active care tasks for this patient."
+        emptyText="No active care tasks."
       />
 
       {/* PRN step 2: when it was done + notes */}

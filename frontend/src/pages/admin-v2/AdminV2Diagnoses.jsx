@@ -518,7 +518,7 @@ const AdminV2Diagnoses = () => {
   if (loadingPatients) {
     return (
       <AdminV2Layout>
-        <div className="admin-v2-loading">Loading patients...</div>
+        <div className="admin-v2-loading">Loading care profiles…</div>
       </AdminV2Layout>
     );
   }
@@ -570,7 +570,7 @@ const AdminV2Diagnoses = () => {
               <div className="ec-empty">
                 {searchTerm
                   ? 'No diagnoses match your search.'
-                  : `No ${activeTab} diagnoses for this patient.`}
+                  : `No ${activeTab} diagnoses in this care profile.`}
               </div>
             ) : (
               <div className="ec-grid">
@@ -601,8 +601,8 @@ const AdminV2Diagnoses = () => {
         ) : (
           <div className="admin-v2-placeholder-page">
             <ClipboardListIcon size={64} />
-            <h2>Select a Patient</h2>
-            <p>Choose a patient to view and manage their diagnoses.</p>
+            <h2>Choose a care profile</h2>
+            <p>Whose diagnoses would you like to review?</p>
           </div>
         )}
 

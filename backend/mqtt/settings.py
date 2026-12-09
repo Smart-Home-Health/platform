@@ -82,7 +82,7 @@ def get_patients_with_mqtt_enabled() -> List[Dict[str, Any]]:
         out = []
         for pi in enabled:
             patient = patients_by_id.get(pi.patient_id)
-            patient_name = (f"{patient.first_name} {patient.last_name}".strip() if patient else "") or f"Patient {pi.patient_id}"
+            patient_name = f"{patient.first_name} {patient.last_name}".strip() if patient else ""
             out.append({
                 "patient_id": pi.patient_id,
                 "patient_name": patient_name,

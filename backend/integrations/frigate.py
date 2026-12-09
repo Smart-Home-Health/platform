@@ -92,7 +92,7 @@ class FrigateIntegration(BaseIntegration):
 
     slug = "frigate"
     name = "Frigate NVR"
-    description = "Local Frigate NVR for patient room cameras and event playback"
+    description = "View room cameras and play back events from your Frigate recorder"
     auth_type = "local"
     supported_vitals: List[str] = []
     auth_fields = ["base_url", "auth_header", "addon_slug"]

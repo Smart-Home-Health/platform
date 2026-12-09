@@ -23,6 +23,8 @@
 // rendering the same string for the same vital.
 
 export const KNOWN_VITAL_LABELS = {
+  // Some legacy records carry this ID in the vital-type column.
+  patient_id: 'Care profile ID',
   blood_pressure: 'Blood Pressure',
   spo2: 'SpO₂',
   heart_rate: 'Heart Rate',

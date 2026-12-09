@@ -1,10 +1,18 @@
 # Changelog
 
+## 0.8.5
+
+- Setup, profile pickers, care screens, and reports now use family-friendly wording. Choose **Add care profile** to start tracking someone’s care.
+- The **People** dashboard shows due totals in one row and stacks compact profile cards on phones. Tap a count to open that section, or tap a name or **⋯** for Details, Diary, Calendar, and Schedule. Each card shows available readings, the time they were taken, alerts, and a shortcut to its camera.
+- The care calendar opens directly on the month and selected week.
+
+Migration 066 updates built-in labels and setup notes on existing installations. Notes and labels that families have edited keep their wording.
+
 ## 0.8.4
 
 - Track appointments, nursing shifts, and timed care assignments together under **Care → Calendar**. The floating **+** adds an entry on the selected day. Nutrition and care tasks can be marked **Calendar covered** during a delegated window, with the assignment visible on the daily schedule.
 - Set up a nurse’s read-only iCal subscription from their user profile or the navigation menu. Each subscription uses a separate revocable password. One-time events appear within the next 14 days. The setup dialog includes instructions for Apple Calendar on iPhone and Google Calendar on Android.
-- Agents can use MCP to create, update, and delete calendar entries, patient care providers, and businesses in the patient’s account. Deleting a directory record deactivates it and preserves its history. Directory and calendar writes appear in the audit log.
+- Agents can use MCP to create, update, and delete calendar entries and providers for a care profile, along with businesses in its account. Deleting a directory record deactivates it and preserves its history. Directory and calendar writes appear in the audit log.
 
 ## 0.8.3
 
@@ -36,7 +44,7 @@ Feed adjustments and bathroom suggestions start switched off for each profile. M
 
 ## 0.7.4
 
-- Completing or skipping a scheduled care task on the Live Board updates that occurrence on the patient's Schedule and in overdue reminders.
+- Completing or skipping a scheduled care task on the Live Board updates that occurrence on the care profile’s Schedule and in overdue reminders.
 - Care task **Completion history** shows the recorded status in its totals and labels. Scheduled completions show whether they were early, on time, or late. Skipped tasks are labeled **Skipped**.
 - To send late care reminders to more phones on Home Assistant 2026.5 or later, re-import the **Late care reminder** blueprint, open the existing automation, and select **Additional caregiver phones**.
 
@@ -52,7 +60,7 @@ During the upgrade, migration 057 reconnects earlier Live Board completions when
 
 - Diary printouts and PDFs open with a full-page overview of the study. SpO₂ and heart rate show the high, low and average for each 15-minute interval. The activity grid below marks which categories had entries in each interval.
 - Enable **Schedule details (names and due times)** under **Care profile → Home Assistant → Reminders** to publish late, due-now and upcoming medications, nutrition, care tasks and equipment over MQTT. The included **Late care reminder** blueprint can send recurring phone notifications.
-- **Profile → Connections → Frigate NVR** detects a Frigate recorder installed on the same Home Assistant system. Choose the patient’s camera for a video-only live preview, snapshots and recorded clips through the internal connection.
+- **Profile → Connections → Frigate NVR** detects a Frigate recorder installed on the same Home Assistant system. Choose the camera for the care profile for a video-only live preview, snapshots and recorded clips through the internal connection.
 - On the Live Board, a shared Home Assistant device with the extra account password disabled prompts for the caregiver when verification is due. After verification, the requested panel opens.
 
 ## 0.7.1
@@ -64,7 +72,7 @@ During the upgrade, migration 057 reconnects earlier Live Board completions when
 
 ## 0.7.0
 
-- Connect Keywright to one patient’s medication plan through the optional MCP endpoint. Agents can read the plan, add or retire medications, and edit schedules. Caregivers continue to record doses, care tasks, and food in Health Hub.
+- Connect Keywright to one care profile’s medication plan through the optional MCP endpoint. Agents can read the plan, add or retire medications, and edit schedules. Caregivers continue to record doses, care tasks, and food in Health Hub.
 - Replace multiple medications in one operation. If any replacement fails, the whole swap rolls back. Prior doses stay linked to their original medications.
 - MCP access defaults off. See **Medication plan tools for Keywright** in the add-on documentation for setup.
 
@@ -86,8 +94,8 @@ During the upgrade, migration 057 reconnects earlier Live Board completions when
 ## 0.6.0
 
 - Edit an existing medication schedule to change its dose, time, recurrence, or grace period.
-- Open **Diary** on a patient’s dashboard card to record timestamped events. Start with the Home EEG preset or choose your own event types. The printable diary can also include recorded medications and nutrition.
-- The monitoring timeline now covers the full patient-local day, including midnight through 5 AM. Readings and events use the same time axis on daylight saving transition days.
+- Open **Diary** on a person’s dashboard card to record timestamped events. Start with the Home EEG preset or choose your own event types. The printable diary can also include recorded medications and nutrition.
+- The monitoring timeline now covers the full day in the care profile’s time zone, including midnight through 5 AM. Readings and events use the same time axis on daylight saving transition days.
 
 Migration 056 creates the diary tables automatically on upgrade. Backups include diaries and their entries, and older backups can still be restored.
 
@@ -95,8 +103,8 @@ Migration 056 creates the diary tables automatically on upgrade. Backups include
 
 Migration 055 records when confirmed alert recovery began. It runs automatically on upgrade.
 
-- Tap a patient's SpO₂ reading on the dashboard to open that patient's Live View. The live dashboard also has a 12/24-hour clock switch.
-- Monitoring alert cards and Inspect show the lowest SpO₂ and the heart-rate range during each event. Older alerts use the patient's recorded samples where available.
+- Tap a person’s SpO₂ reading on the dashboard to open their Live View. The live dashboard also has a 12/24-hour clock switch.
+- Monitoring alert cards and Inspect show the lowest SpO₂ and the heart-rate range during each event. Older alerts use the readings recorded for that person where available.
 - The Undo log is under **Vitals → Undo**. Schedule now opens directly to the date controls.
 - Schedule matches completions to the intended item and refreshes completion status, recorded time, and Undo after saving. The nutrition timeline and Last intake use the actual recorded intake time.
 
@@ -130,10 +138,10 @@ migrations beyond 0.5.0.
 
 ## 0.5.0
 
-Patient backup migration and overdue medication scheduling. Migration 054 applies
+Care profile backup migration and overdue medication scheduling. Migration 054 applies
 automatically on first start.
 
-- Patient exports and restores preserve care records, attachments, relationships,
+- Care profile exports and restores preserve care records, attachments, relationships,
   legacy document paths and explicit empty values. Restore validates referenced
   files and avoids leaking records across accounts.
 - A missed scheduled dose remains actionable during its grace period, with an
@@ -146,7 +154,7 @@ automatically on first start.
 **Upgrade notes**
 
 - Take a complete Home Assistant backup of the add-on and retain its matching
-  image before updating. Patient exports do not replace an appliance backup.
+  image before updating. Keep this appliance backup in addition to any individual care profile exports.
 - Home Assistant backups now stop the add-on while copying its bundled database,
   then restart it if it was running. Ingress and reader ingestion pause during
   that backup interval.
@@ -223,13 +231,13 @@ underneath it. Migrations 041–053 apply automatically on first start.
   expanded) for medications, care tasks, nutrition, alerts, equipment,
   settings and the camera, a navigation drawer, and phone-sized tiles.
 - **Capture Vitals** from the dashboard or the phone flow at `/capture`,
-  with a number pad, per-patient expected ranges and hard limits, and
+  with a number pad, personalized expected ranges and hard limits, and
   provenance recorded on every reading.
 - The nutrition panel completes a feed from a side-pane form (mix
   prefilled, amounts adjustable) and runs post-feed flushes from their own
   pane. Every docked panel scrolls independently.
-- The dashboard shows the selected patient's readings, never the last
-  reader to report.
+- The dashboard shows readings from the selected care profile, even when another
+  reader has reported more recently.
 - Caregiver PIN challenge on the shared number pad with masked entry; a
   wrong PIN now says so instead of doing nothing.
 
@@ -276,11 +284,11 @@ underneath it. Migrations 041–053 apply automatically on first start.
   close, a stream going quiet ends the alert at the last real reading, a
   5-minute sweep closes what the live path cannot, and each end records its
   provenance. 36 stranded and 29 mis-closed rows were corrected in place.
-- Alert state is tracked **per patient** and rehydrated across restarts, so
-  two patients streaming through one hub no longer share one alarm.
+- Alert state is tracked **per care profile** and restored across restarts, so
+  each person has a separate alarm when sharing a hub.
 - Reports stop fabricating durations for unclosed alerts.
 - Timeline rebuilt as two aligned charts with event lanes underneath; **room
-  condition bounds** per patient (temperature, humidity, CO2, PM2.5) with
+  condition bounds** for each care profile (temperature, humidity, CO2, PM2.5) with
   caution and critical bands; ventilator day led by pinned parameters;
   environment view on the same chart stack with a trigger × outcome
   correlation grid.
@@ -330,8 +338,7 @@ underneath it. Migrations 041–053 apply automatically on first start.
 
 ## 0.2.2
 
-- **Home Assistant sensors as data sources.** Map any HA entity to a patient
-  vital (SpO2, blood pressure, temperature, …) or an environmental metric
+- **Home Assistant sensors as data sources.** Map any HA entity to a vital sign in a care profile (SpO2, blood pressure, temperature, …) or an environmental metric
   under **Configuration → Home Assistant**. Zero-config when running as the
   add-on (Supervisor connection); standalone installs use a long-lived access
   token. Units are converted automatically (°F, inHg, mg/m³, …), and the
@@ -340,11 +347,11 @@ underneath it. Migrations 041–053 apply automatically on first start.
   (temperature, humidity, CO2, PM2.5) with a room picker; location
   suggestions come straight from your Home Assistant areas, so rooms stay
   consistent between the two platforms.
-- **Patient care area.** Set the room a patient occupies; MQTT discovery now
-  publishes it as the suggested area, so the patient's entities land in the
-  right HA area automatically.
+- **Care area.** Choose the room where the person receives care. MQTT discovery
+  publishes it as the suggested area, so their entities appear in the right
+  Home Assistant area automatically.
 - **MQTT discovery polish.** Alarm-panel states are included in the combined
-  state; disabling MQTT for a patient (or single sections) now deletes the
+  state; disabling MQTT for a care profile (or single sections) now deletes the
   retained discovery entities instead of leaving orphans; temperature,
   weight, and pressure entities carry proper device classes; each paired
   reader gets a connectivity sensor in HA.
@@ -372,7 +379,7 @@ underneath it. Migrations 041–053 apply automatically on first start.
 - **Home Assistant user directory.** Configuration → Users now lists *every*
   HA user (via the Supervisor API), not just those who have opened the app.
   Link them to existing profiles, **create a profile for them in one step**
-  (no password — their HA login signs them in), or add them as a patient.
+  (no password — their HA login signs them in), or add a care profile for them.
 - **Sign in with Home Assistant.** When the app is opened through ingress (the
   sidebar panel), it now knows which HA user is at the keyboard. Link an HA user
   to an app profile under **Configuration → Users → Home Assistant users** and

@@ -27,6 +27,7 @@ import logging
 
 from fastapi import WebSocket, WebSocketDisconnect
 
+from utils.datetime_utils import make_utc
 from bus import EventBus
 from events import WebSocketEvent, StateSync, EventSource, SensorUpdate, AlarmPanelState, DueCountsChanged
 
@@ -94,6 +95,29 @@ class WebSocketModule:
             out['bpm_alarm'] = out['alarm_bpm']
         return out
 
+    def _record_profile_reading(self, event: SensorUpdate, values: dict):
+        previous = self.patient_readings.get(event.patient_id, {})
+        stamp = make_utc(event.ts).isoformat()
+        had_oximeter_sample = 'spo2' in previous or 'bpm' in previous
+        is_oximeter_sample = 'spo2' in values or 'bpm' in values
+        if is_oximeter_sample and had_oximeter_sample and stamp < previous['ts']:
+            return  # A reconnect can replay a sample older than the live one.
+
+        reading = {**values, 'ts': stamp}
+        if had_oximeter_sample and not is_oximeter_sample:
+            # Another device can report while the oximeter is silent. Keep
+            # the actual sample together with the time it was measured.
+            for key in ('spo2', 'bpm', 'perf', 'perfusion', 'ts'):
+                if key in previous:
+                    reading[key] = previous[key]
+        # Once a panel reports, its own state events control these two channels.
+        if 'panel_ts' in previous:
+            reading.update(alarm1=previous['alarm1'], alarm2=previous['alarm2'],
+                           panel_ts=previous['panel_ts'])
+        else:
+            reading.pop('panel_ts', None)
+        self.patient_readings[event.patient_id] = reading
+
     async def _subscribe_to_sensor_updates(self):
         """Subscribe to sensor update events and broadcast to clients."""
         async for event in self.event_bus.subscribe_to_type(SensorUpdate):
@@ -104,10 +128,7 @@ class WebSocketModule:
                 # Per-patient readings for care dashboard
                 pid = getattr(event, 'patient_id', None)
                 if pid is not None:
-                    self.patient_readings[pid] = {
-                        **normalized,
-                        'ts': event.ts.isoformat(),
-                    }
+                    self._record_profile_reading(event, normalized)
                 # Broadcast to all connected clients
                 await self._broadcast_sensor_update(event)
                 
@@ -118,15 +139,18 @@ class WebSocketModule:
         """Subscribe to alarm panel events and broadcast to clients."""
         async for event in self.event_bus.subscribe_to_type(AlarmPanelState):
             try:
-                # Update current state cache
-                self.current_state['alarm1'] = event.alarm1
-                self.current_state['alarm2'] = event.alarm2
                 # Per-patient alarm state for care dashboard
                 pid = getattr(event, 'patient_id', None)
-                if pid is not None and pid in self.patient_readings:
-                    self.patient_readings[pid]['alarm1'] = event.alarm1
-                    self.patient_readings[pid]['alarm2'] = event.alarm2
-                
+                if pid is not None:
+                    previous = self.patient_readings.get(pid, {})
+                    stamp = make_utc(event.ts).isoformat()
+                    if stamp < previous.get('panel_ts', ''):
+                        continue
+                    self.patient_readings[pid] = {
+                        **previous, 'alarm1': event.alarm1, 'alarm2': event.alarm2, 'panel_ts': stamp,
+                    }
+                self.current_state.update(alarm1=event.alarm1, alarm2=event.alarm2)
+
                 # Broadcast to all connected clients
                 await self._broadcast_alarm_update(event)
                 

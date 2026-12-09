@@ -13,7 +13,7 @@
 #
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
-"""Patient scope and optimistic revisions for directory MCP tools."""
+"""Care profile scope and optimistic revisions for directory MCP tools."""
 import hashlib
 import json
 
@@ -26,7 +26,7 @@ from schemas.patient import Patient
 
 class DirectoryWrite(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    patient_id: PositiveInt = Field(description='Patient ID returned by the directory read tool.')
+    patient_id: PositiveInt = Field(title='Care profile ID', description='Care profile ID returned by the directory read tool.')
     revision: str = Field(pattern=r'^[0-9a-f]{64}$', description='Revision returned by the matching directory read tool.')
 
 
@@ -43,16 +43,16 @@ def lock_directory_account(db, account_id, *, writing):
 def directory_patient(db, patient_id, data, *, shared_catalog=False):
     writing = isinstance(data, DirectoryWrite)
     if writing and data.patient_id != patient_id:
-        raise HTTPException(422, 'Patient ID does not match the configured patient')
+        raise HTTPException(422, 'The selected care profile does not match the configured profile')
     account_id = db.query(Patient.account_id).filter_by(id=patient_id).scalar()
     if account_id is None:
-        raise HTTPException(404, 'Configured patient is unavailable')
+        raise HTTPException(404, 'The configured care profile is unavailable')
     lock_directory_account(db, account_id, writing=writing and shared_catalog)
     # Recheck ownership after locking the account, in case the patient moved.
     patients = db.query(Patient).filter_by(id=patient_id, account_id=account_id, is_active=True)
     patient = patients.with_for_update(read=shared_catalog or not writing).one_or_none()
     if patient is None:
-        raise HTTPException(404, 'Configured patient is unavailable')
+        raise HTTPException(404, 'The configured care profile is unavailable')
     return patient
 
 

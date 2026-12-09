@@ -357,7 +357,7 @@ def test_cross_account_roundtrip_remaps_care_graph_and_preserves_target(db_sessi
     assert restored.account_id == g.target.id
     assert restored.care_area == "Bedroom"
     assert restored.ha_user_id is None
-    assert any("ha" in warning.lower() and "link" in warning.lower()
+    assert any("home assistant" in warning.lower() and "link" in warning.lower()
                for warning in summary["warnings"])
 
     items = {row.name: row for row in _patient_rows(db, NutritionItem, restored_id)}

@@ -165,7 +165,7 @@ const AdminV2Medications = () => {
     return (
       <AdminV2Layout>
         <div className="admin-v2-page">
-          <p className="cfg-loading">Loading patients...</p>
+          <p className="cfg-loading">Loading care profiles…</p>
         </div>
       </AdminV2Layout>
     );
@@ -207,7 +207,7 @@ const AdminV2Medications = () => {
             ) : filtered.length === 0 ? (
               <div className="ec-empty">
                 <MedicationsIcon size={32} />
-                <p>{searchTerm ? 'No medications match your search.' : 'No active medications for this patient.'}</p>
+                <p>{searchTerm ? 'No medications match your search.' : 'No active medications in this care profile.'}</p>
               </div>
             ) : (
               <>
@@ -233,10 +233,10 @@ const AdminV2Medications = () => {
         ) : (
           <div className="cfg-nopatient">
             <MedicationsIcon size={48} />
-            <h2>Select a Patient</h2>
-            <p>Choose a patient to view their medications</p>
+            <h2>Choose a care profile</h2>
+            <p>Whose medications would you like to see?</p>
             <button type="button" className="em-submit" onClick={() => setShowPatientModal(true)}>
-              Select Patient
+              Choose a care profile
             </button>
           </div>
         )}

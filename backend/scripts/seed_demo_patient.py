@@ -183,7 +183,7 @@ def ensure_patient(db, pid, account_id):
             UPDATE patients SET account_id = :a, first_name = 'Jane', last_name = 'Doe',
                    date_of_birth = '1958-04-12', is_active = true, care_area = 'Bedroom',
                    medical_record_number = COALESCE(medical_record_number, 'MRN-004512'),
-                   notes = 'Demo patient — synthetic data for screenshots and walkthroughs.',
+                   notes = 'Demo care profile — synthetic data for screenshots and walkthroughs.',
                    updated_at = now()
             WHERE id = :p
         """), {'p': pid, 'a': account_id})

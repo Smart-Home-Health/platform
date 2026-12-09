@@ -116,7 +116,7 @@ const AdminV2CareTasksOverview = () => {
   if (loadingPatients) {
     return (
       <AdminV2Layout>
-        <div className="admin-v2-loading">Loading patients...</div>
+        <div className="admin-v2-loading">Loading care profiles…</div>
       </AdminV2Layout>
     );
   }
@@ -127,7 +127,7 @@ const AdminV2CareTasksOverview = () => {
         <div className="admin-v2-page">
           <PatientGate
             icon={<TasksIcon size={48} />}
-            message="Choose a patient to view their care task overview"
+            message="Whose care tasks would you like to see?"
           />
         </div>
       </AdminV2Layout>

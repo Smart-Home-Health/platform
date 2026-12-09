@@ -34,7 +34,7 @@ export default function PrnPicker({
   eyebrow = 'PRN medication',
   title = 'Select medication',
   hint = 'Select a medication to set dose, reason + time',
-  emptyText = 'No as-needed medications for this patient.',
+  emptyText = 'No as-needed medications.',
   step = 'Step 1 of 2',
 }) {
   return (

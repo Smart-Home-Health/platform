@@ -34,7 +34,7 @@ def seed_permissions(db: Session):
     
     # Define sections based on nav bar
     sections = [
-        ("patients", "Patients"),
+        ("patients", "Care Profiles"),
         ("medications", "Medications"),
         ("care_tasks", "Care Tasks"),
         ("equipment", "Equipment"),
@@ -70,7 +70,7 @@ def seed_permissions(db: Session):
     
     # Add special/legacy permissions for backward compatibility
     legacy_permissions = [
-        ("calendar.read", "View Calendar", "View patient care schedules", "calendar"),
+        ("calendar.read", "View Calendar", "View care schedules", "calendar"),
         ("calendar.manage", "Manage Calendar", "Manage events and care responsibility windows", "calendar"),
         ("medications.administer", "Administer Medications", "Record medication administration", "medications"),
         ("care_tasks.perform", "Perform Care Tasks", "Record care task completion", "care_tasks"),

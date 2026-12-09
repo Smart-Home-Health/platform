@@ -49,7 +49,7 @@ const AdminV2ScheduleUndoLog = () => {
 
   const patientName = (id) => {
     const p = patients.find((x) => x.id === id);
-    return p ? `${p.first_name} ${p.last_name}` : (id != null ? `Patient #${id}` : '—');
+    return p ? `${p.first_name} ${p.last_name}` : (id != null ? `Care profile #${id}` : '—');
   };
 
   const formatDateTime = (iso) => {
@@ -134,7 +134,7 @@ const AdminV2ScheduleUndoLog = () => {
                   <th>Undone At</th>
                   <th>Type</th>
                   <th>Item</th>
-                  <th>Patient</th>
+                  <th>Care profile</th>
                   <th>Originally Scheduled</th>
                   <th>Undone By</th>
                 </tr>
@@ -153,7 +153,7 @@ const AdminV2ScheduleUndoLog = () => {
                         <span className="admin-v2-text-muted"> (restored {e.quantity_restored})</span>
                       )}
                     </td>
-                    <td data-label="Patient">{patientName(e.patient_id)}</td>
+                    <td data-label="Care profile">{patientName(e.patient_id)}</td>
                     <td data-label="Scheduled" className="history-datetime">
                       {e.scheduled_time ? formatDateTime(e.scheduled_time) : <span className="history-unscheduled">As Needed</span>}
                     </td>

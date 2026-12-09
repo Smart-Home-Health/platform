@@ -337,7 +337,7 @@ def get_care_task_logs(db: Session, task_id=None, limit=50, start_date=None, end
         limit: Maximum number of records to return
         start_date: Filter by start date (YYYY-MM-DD format)
         end_date: Filter by end date (YYYY-MM-DD format)
-        patient_id: Filter by patient ID
+        patient_id: Filter by care profile ID
         task_name: Filter by task name (partial match)
         category_id: Filter by category ID
         status_filter: Filter by completion status

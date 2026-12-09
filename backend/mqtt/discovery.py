@@ -327,10 +327,11 @@ def send_mqtt_discovery(mqtt_client, patient_id: Optional[int] = None) -> bool:
 
     for entry in patients:
         pid = entry["patient_id"]
-        patient_name = entry.get("patient_name") or f"Patient {pid}"
+        name = entry.get("patient_name") or ""
+        patient_name = name or f"Care profile {pid}"
         sections = (entry.get("settings") or {}).get("sections") or {}
         state_topic = f"{base_topic}/patient/{pid}/state"
-        device_ident = _safe_device_id(patient_name, pid)
+        device_ident = _safe_device_id(name, pid)
         device_info = {
             "identifiers": [device_ident],
             "name": patient_name,

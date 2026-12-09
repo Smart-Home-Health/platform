@@ -35,7 +35,7 @@ const PatientHeader = ({ patient, onChangePatient }) => {
           <button 
             className="schedule-edit-patient-btn"
             onClick={onChangePatient}
-            title="Change Patient"
+            title="Change care profile"
           >
             <EditIcon size={16} />
           </button>

@@ -64,7 +64,7 @@ def create_symptom(
     if patient_id is None:
         patient = get_or_create_default_patient(db)
         if not patient:
-            raise ValueError("No patient exists. Complete first-run setup first.")
+            raise ValueError("Complete setup to create a care profile first.")
         patient_id = patient.id
     
     # Ensure timestamp is timezone-aware. Interpret a naive client timestamp in

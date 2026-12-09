@@ -587,7 +587,7 @@ def complete_care_task(db: Session, task_id, schedule_id=None, scheduled_time=No
             if active_patient:
                 resolved_patient_id = active_patient.id
             else:
-                logger.error("No patient_id found for care task and no active patient available")
+                logger.error("This task has no care profile and there is no active profile to use")
                 return None
 
         # Calculate timing flags if this is a scheduled task

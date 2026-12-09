@@ -181,7 +181,7 @@ export default function RecordVitalsForm({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!patientId) { setError('Please select a patient first'); return; }
+    if (!patientId) { setError('Choose a care profile first.'); return; }
 
     const hasBuiltIn = vitalsFormData.heart_rate || vitalsFormData.spo2 ||
                      vitalsFormData.respiratory_rate || vitalsFormData.temperature ||

@@ -56,7 +56,7 @@ class MQTTConnectionTest(BaseModel):
 
 
 class MQTTDiscoveryRequest(BaseModel):
-    patient_id: Optional[int] = Field(default=None, description="If set, run discovery for this patient only; otherwise all enabled patients")
+    patient_id: Optional[int] = Field(default=None, description="Run discovery for this care profile, or for all enabled profiles if omitted")
 
 
 class MQTTPatientConfigUpdate(BaseModel):

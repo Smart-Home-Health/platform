@@ -20,6 +20,7 @@ import AdminV2Layout from '../AdminV2Layout';
 import { useAdminPatient } from '../../../contexts/AdminPatientContext';
 import { getSettings, setSetting, updateSettings } from '../../../services/settings';
 import config from '../../../config';
+import { formatVitalDisplayName } from '../../../utils/vitals';
 import { ConfigIcon, PatientsIcon, InfoIcon } from '../../../components/Icons';
 import { EmField, EmSelect } from '../../../components/vc/EntityModal';
 import { CfgSection, CfgGroup, CfgFields } from './CfgSection';
@@ -162,21 +163,6 @@ const AdminV2SettingsGeneral = () => {
     return availableVitals.filter(vital => vital !== otherChartValue || vital === '');
   };
 
-  // Helper function to format vital display names
-  const formatVitalDisplayName = (vital) => {
-    const displayNames = {
-      'blood_pressure': 'Blood Pressure',
-      'temperature': 'Temperature',
-      'bathroom': 'Bathroom',
-      'weight': 'Weight',
-      'calories': 'Calories',
-      'water': 'Water Intake',
-      'nutrition': 'Nutrition (Calories & Water)'
-    };
-
-    return displayNames[vital] || vital.charAt(0).toUpperCase() + vital.slice(1);
-  };
-
   const saveAppSettings = async () => {
     setError(null);
     setSuccessApp(false);
@@ -228,7 +214,7 @@ const AdminV2SettingsGeneral = () => {
       setTimeout(() => setSuccessPatient(false), 3000);
     } catch (err) {
       console.error("Error saving patient settings:", err);
-      setError("Failed to save patient settings. Please try again.");
+      setError("Could not save these care profile settings. Please try again.");
     } finally {
       setIsSavingPatient(false);
     }
@@ -335,7 +321,7 @@ const AdminV2SettingsGeneral = () => {
                       >
                         <option value={NONE}>Select a vital type...</option>
                         {getAvailableVitalsForChart(n).map((vital) => (
-                          <option key={vital} value={vital}>{formatVitalDisplayName(vital)}</option>
+                          <option key={vital} value={vital}>{vital === 'nutrition' ? 'Nutrition (Calories & Water)' : formatVitalDisplayName(vital)}</option>
                         ))}
                       </EmSelect>
                     </EmField>
@@ -347,14 +333,14 @@ const AdminV2SettingsGeneral = () => {
 
           <CfgSection
             icon={<PatientsIcon size={16} />}
-            title="Patient Settings"
+            title="Care profile settings"
             subtitle={selectedPatient
               ? `Settings for ${selectedPatient.first_name} ${selectedPatient.last_name}`
-              : 'Default settings applied to all patients'}
+              : 'Default settings for all care profiles'}
             saved={successPatient}
             actions={
               <button type="button" className="em-submit" onClick={savePatientSettings} disabled={isSavingPatient}>
-                {isSavingPatient ? 'Saving...' : 'Save Patient Settings'}
+                {isSavingPatient ? 'Saving...' : 'Save care profile settings'}
               </button>
             }
           >

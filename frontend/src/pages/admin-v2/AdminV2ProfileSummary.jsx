@@ -446,7 +446,7 @@ const AdminV2ProfileSummary = () => {
     return (
       <AdminV2Layout>
         <div className="admin-v2-page">
-          <PatientGate message="Choose a patient to view their summary." />
+          <PatientGate message="Whose summary would you like to see?" />
         </div>
       </AdminV2Layout>
     );

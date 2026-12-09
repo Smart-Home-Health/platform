@@ -16,13 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/* Bedside-monitor ("vc") skin for the /care dashboard. Theme-agnostic —
- * tokens from src/styles/vc-tokens.css, never scoped to a theme class
- * (same convention as vc-shell.css); no raw hex.
- *
- * Semantic change vs the legacy look: due counters color by SCHEDULE STATE
- * (idle / has-due / overdue -> --vc-state-due), not by category, and red is
- * reserved for clinical concern per the vc token roles. */
+/* Care dashboard and shared admin statistics. Colors follow the active theme. */
 @import '../../styles/vc-tokens.css';
 
 /* ---------- Summary stat cards ---------- */
@@ -66,168 +60,263 @@
   color: var(--vc-text-primary);
 }
 
-/* ---------- Patient cards ---------- */
-.admin-v2-patient-card {
-  background: var(--vc-bg-surface);
-  border: 1px solid var(--vc-line-hairline);
-  border-radius: 12px;
-  box-shadow: none;
-}
-.admin-v2-patient-name {
-  font-family: var(--vc-font-mono);
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--vc-text-primary);
-}
-.admin-v2-patient-meta {
-  font-size: 12px;
-  color: var(--vc-text-secondary);
-}
-
-/* Status badge: outline + dot (shape carries the state, not just color) */
-.admin-v2-patient-status {
-  background: transparent;
-  border: 1px solid var(--vc-line-strong);
-  border-radius: 999px;
-  font-family: var(--vc-font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--vc-text-secondary);
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-.admin-v2-patient-status::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
-.admin-v2-patient-status.active {
-  color: var(--vc-state-complete);
-  border-color: color-mix(in srgb, var(--vc-state-complete) 45%, transparent);
-}
-
-/* Live vitals chip */
-.admin-v2-vitals {
-  background: var(--vc-bg-raised);
-  border: 1px solid var(--vc-line-hairline);
-  border-radius: 8px;
-}
-.admin-v2-vital-value {
-  font-family: var(--vc-font-mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--vc-data-live);
-}
-.admin-v2-vital-label,
-.admin-v2-vital-unit {
-  font-family: var(--vc-font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--vc-text-secondary);
-}
-.admin-v2-vitals-camera {
-  background: transparent;
-  border: 1px solid var(--vc-line-hairline);
-  border-radius: 8px;
-  color: var(--vc-text-secondary);
-}
-.admin-v2-vitals-camera:hover {
-  color: var(--vc-text-primary);
-  border-color: var(--vc-line-strong);
-}
-
-/* ---------- Due counters: state, not category ---------- */
-.admin-v2-due-item,
-.admin-v2-due-item.meds,
-.admin-v2-due-item.nutrition,
-.admin-v2-due-item.tasks,
-.admin-v2-due-item.equip {
-  background: transparent;
-  border: 1px solid var(--vc-line-hairline);
-  border-radius: 8px;
-}
-.admin-v2-due-count {
-  font-family: var(--vc-font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 22px;
-  font-weight: 400;
-  color: var(--vc-text-tertiary);
-}
-.admin-v2-due-label {
-  font-family: var(--vc-font-mono);
-  font-size: 9.5px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--vc-text-secondary);
-}
-.admin-v2-due-item.has-due {
-  border-color: color-mix(in srgb, var(--vc-state-due) 45%, transparent);
-}
-.admin-v2-due-item.has-due .admin-v2-due-count {
-  color: var(--vc-state-due);
-}
-.admin-v2-due-item.overdue {
-  background: color-mix(in srgb, var(--vc-state-due) 12%, transparent);
-  border-color: color-mix(in srgb, var(--vc-state-due) 70%, transparent);
-}
-.admin-v2-due-item.overdue .admin-v2-due-count {
-  color: var(--vc-state-due);
-}
-.admin-v2-due-item:hover {
-  border-color: var(--vc-line-strong);
-}
-.admin-v2-due-item.has-due:hover,
-.admin-v2-due-item.overdue:hover {
-  border-color: var(--vc-state-due);
-}
-
-/* ---------- Card actions ---------- */
-.admin-v2-patient-actions a {
-  flex: 1 1 0;
-  text-align: center;
-  font-family: var(--vc-font-mono);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  text-decoration: none;
-  border-radius: 8px;
-}
-.admin-v2-patient-actions a.em-cancel {
-  background: transparent;
-  border: 1px solid var(--vc-line-strong);
-  color: var(--vc-text-primary);
-}
-.admin-v2-patient-actions a.em-cancel:hover {
-  background: var(--vc-bg-raised);
-}
-.admin-v2-patient-actions a:last-child {
-  background: var(--vc-data-live);
-  border: 1px solid transparent;
-  color: var(--vc-text-on-accent);
-}
-.admin-v2-patient-actions a:last-child:hover {
-  background: color-mix(in srgb, var(--vc-data-live) 85%, var(--vc-text-primary));
-}
-.admin-v2-patient-actions a svg {
-  color: currentColor;
-}
-
-@media (max-width: 420px) {
-  .admin-v2-patient-actions a { letter-spacing: .02em; }
-  .admin-v2-patient-actions a svg { display: none; }
-}
-
 /* ---------- Loading / empty states ---------- */
 .admin-v2-dashboard .admin-v2-loading,
 .admin-v2-dashboard .admin-v2-empty-state {
   color: var(--vc-text-secondary);
+}
+
+/* The compact heading is also the phone's navigation and connection row. */
+.admin-v2-mobile-header.people-heading {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  padding: .25rem .875rem;
+  color: var(--vc-text-primary);
+  background: var(--vc-bg-base);
+  border-bottom: 1px solid var(--vc-line-hairline);
+}
+.people-heading .admin-v2-mobile-header-title {
+  margin: 0;
+  font: 600 .94rem/1.25 var(--vc-font-mono);
+  letter-spacing: .065em;
+  text-transform: uppercase;
+}
+.people-heading .admin-v2-mobile-menu-btn {
+  width: 44px;
+  height: 44px;
+}
+.people-heading .vc-chip { margin-inline-start: auto; }
+
+.admin-v2-content:has(> .admin-v2-dashboard) {
+  padding: 0 .875rem 1rem;
+}
+.people-totals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: center;
+  margin: 0 0 .625rem;
+  padding: .55rem 0;
+  border-bottom: 1px solid var(--vc-line-strong);
+}
+.people-totals > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  column-gap: .25rem;
+}
+.people-totals dt,
+.people-count > span,
+.people-meta,
+.people-reading-time,
+.people-vitals-empty {
+  color: var(--vc-text-secondary);
+  font: 400 .75rem/1.25 var(--vc-font-sans);
+}
+.people-totals dd {
+  order: -1;
+  margin: 0;
+  color: var(--vc-text-primary);
+  font: 600 .94rem/1.25 var(--vc-font-mono);
+}
+
+.people-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
+  gap: .625rem;
+  align-items: start;
+}
+.people-grid:first-child { margin-top: .625rem; }
+.people-card {
+  min-width: 0;
+  padding: .375rem .625rem .2rem;
+  border: 1px solid var(--vc-line-strong);
+  border-radius: .75rem;
+  background: var(--vc-bg-surface);
+  color: var(--vc-text-primary);
+  font-family: var(--vc-font-sans);
+}
+.people-card-head {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 44px;
+}
+.people-identity { flex: 1; min-width: 0; }
+.people-name, .people-meta { margin: 0; }
+.people-name { font: 600 .94rem/1.2 var(--vc-font-mono); }
+.people-name button,
+.people-camera,
+.people-more {
+  appearance: none;
+  border: 0;
+  border-radius: .375rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.people-name button {
+  display: block;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 0;
+  font: inherit;
+  letter-spacing: .035em;
+  text-transform: uppercase;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.people-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .125rem .45rem;
+  overflow-wrap: anywhere;
+}
+.people-status { white-space: nowrap; text-transform: capitalize; }
+.people-status::before {
+  content: '';
+  display: inline-block;
+  vertical-align: .12em;
+  width: .38rem;
+  height: .38rem;
+  margin-inline-end: .25rem;
+  border-radius: 50%;
+  background: var(--vc-state-idle);
+}
+.people-status[data-active='true']::before { background: var(--vc-state-complete); }
+.people-camera,
+.people-more {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.people-camera { color: var(--vc-data-live); }
+.people-more { color: var(--vc-text-secondary); }
+.people-vitals {
+  min-height: 33px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: .45rem;
+}
+.people-readings {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .8rem;
+  min-height: 32px;
+  color: var(--vc-data-live);
+  text-decoration: none;
+  border-radius: .3rem;
+}
+.people-measure {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .2rem;
+  white-space: nowrap;
+}
+.people-measure small { color: var(--vc-text-secondary); font-size: .75rem; }
+.people-measure strong { font: 500 1.24rem/1.1 var(--vc-font-mono); }
+.people-reading-time { margin-inline-start: auto; }
+.people-vitals-empty { margin: 0; }
+.people-alert,
+.people-measure[data-alert='true'] strong { color: var(--vc-state-alert); }
+.people-alert {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: .375rem;
+  min-height: 28px;
+  margin: .125rem 0;
+  font-size: .8rem;
+  font-weight: 600;
+}
+.people-alert svg { flex: none; }
+.people-counts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--vc-line-hairline);
+}
+.people-count {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 0;
+  padding: .125rem 0;
+  border-radius: .375rem;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.people-count strong {
+  color: var(--vc-text-secondary);
+  font: 500 1.12rem/1.2 var(--vc-font-mono);
+}
+.people-count[data-state='due'] strong { color: var(--vc-text-primary); }
+.people-count[data-state='overdue'] strong { color: var(--vc-state-due); }
+.people-count > span { font-size: .75rem; text-align: center; }
+
+.em-panel.people-sheet {
+  top: auto;
+  bottom: 0;
+  width: 100%;
+  max-width: 30rem;
+  max-height: calc(100dvh - 1rem);
+  padding: .6rem 1rem max(1rem, env(safe-area-inset-bottom));
+  border-radius: 1rem 1rem 0 0;
+  box-shadow: var(--vc-shadow-sheet);
+}
+.people-sheet .em-head {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.people-sheet .em-title { overflow-wrap: anywhere; }
+.people-sheet .em-close { width: 44px; height: 44px; border: 0; }
+.people-sheet-prompt { margin: .35rem 0 .7rem; color: var(--vc-text-secondary); }
+.people-menu-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.people-menu-link {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-height: 48px;
+  padding: .45rem .75rem;
+  border: 1px solid var(--vc-line-strong);
+  border-radius: .5rem;
+  background: var(--vc-bg-raised);
+  color: var(--vc-text-primary);
+  text-decoration: none;
+}
+.people-menu-link svg { flex: none; color: var(--vc-text-secondary); }
+
+@media (hover: hover) {
+  .people-camera:hover, .people-more:hover, a.people-count:hover { background: var(--vc-bg-raised); }
+  .people-name button:hover, .people-readings:hover { text-decoration: underline; }
+  .people-menu-link:hover { border-color: var(--vc-data-live); }
+}
+.people-card :is(button, a):focus-visible,
+.people-sheet :is(button, a):focus-visible {
+  outline: 2px solid var(--vc-focus-ring);
+  outline-offset: -2px;
+}
+@media (min-width: 601px) {
+  .em-panel.people-sheet {
+    top: 50%;
+    bottom: auto;
+    transform: translate(-50%, -50%);
+    border-radius: .875rem;
+  }
+}
+@media (min-width: 769px) {
+  .admin-v2-mobile-header.people-heading { min-height: 52px; padding-inline: 1.5rem; }
+  .people-heading .admin-v2-mobile-menu-btn { display: none; }
+  .admin-v2-content:has(> .admin-v2-dashboard) { padding-inline: 1.5rem; }
+  .people-grid { gap: .875rem; }
 }

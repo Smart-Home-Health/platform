@@ -87,8 +87,8 @@ async def create_nutrition_simple(
         # Get the active patient
         active_patient = get_active_patient(db)
         if not active_patient:
-            logger.error("No active patient found when creating nutrition intake")
-            raise HTTPException(status_code=400, detail="No active patient found")
+            logger.error("No active care profile found when creating nutrition intake")
+            raise HTTPException(status_code=400, detail="No active care profile found")
         
         logger.info(f"Using active patient: {active_patient.id} ({active_patient.first_name} {active_patient.last_name})")
         
@@ -342,7 +342,7 @@ async def get_daily_nutrition_intake_endpoint(
 ):
     """Get nutrition intake records for a specific day.
 
-    Day boundaries derive from the patient's account timezone
+    Day boundaries derive from the care profile’s account timezone
     (Account.timezone). `tz_offset_minutes` is a deprecated legacy fallback.
     """
     tz = resolve_tz_for_patient(db, patient_id)
@@ -379,7 +379,7 @@ async def get_active_patient_nutrition_endpoint(
     """Get nutrition intake records for the active patient"""
     active_patient = get_active_patient(db)
     if not active_patient:
-        raise HTTPException(status_code=404, detail="No active patient found")
+        raise HTTPException(status_code=404, detail="No active care profile found")
     
     intake_records = get_patient_nutrition_intake(db, active_patient.id, limit)
     return {
@@ -396,7 +396,7 @@ async def get_active_patient_nutrition_summary_endpoint(
     """Get nutrition summary for the active patient"""
     active_patient = get_active_patient(db)
     if not active_patient:
-        raise HTTPException(status_code=404, detail="No active patient found")
+        raise HTTPException(status_code=404, detail="No active care profile found")
     
     tz = resolve_tz_for_patient(db, active_patient.id)
     summary = get_nutrition_summary(db, active_patient.id, target_date, tz=tz)
@@ -734,7 +734,7 @@ async def get_nutrition_dashboard_data(db: Session = Depends(get_db)):
         # Get the active patient
         active_patient = get_active_patient(db)
         if not active_patient:
-            raise HTTPException(status_code=400, detail="No active patient found")
+            raise HTTPException(status_code=400, detail="No active care profile found")
         
         # Get day_start_hour setting (default 7am)
         from crud.settings import get_setting
@@ -1213,7 +1213,7 @@ async def get_daily_outputs(
 ):
     """Get output logs for a specific day.
 
-    Day boundaries derive from the patient's account timezone;
+    Day boundaries derive from the care profile’s account timezone;
     `tz_offset_minutes` is a deprecated legacy fallback.
     """
     tz = resolve_tz_for_patient(db, patient_id)

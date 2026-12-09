@@ -33,7 +33,7 @@ describe('metricFor', () => {
   it('marks anything it does not know rather than dropping it', () => {
     const m = metricFor('patient_id');
     expect(m.unrecognised).toBe(true);
-    expect(m.label).toBe('Patient Id');
+    expect(m.label).toBe('Care profile ID');
   });
 
   it('only blood pressure carries multiple fields', () => {

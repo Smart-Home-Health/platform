@@ -54,7 +54,7 @@ def register_admin_mcp(app, session_factory=SessionLocal):
     valid_token = re.fullmatch(r"[a-zA-Z0-9_-]{32,}", token) and token != os.getenv("JWT_SECRET_KEY")
     if not host or not 0 < patient_id <= 2147483647 or not valid_token:
         if token or patient or host:
-            logger.warning("Invalid MCP configuration. Patient administration tools are disabled.")
+            logger.warning("Invalid MCP configuration. Care profile tools are disabled.")
 
         async def disabled(request):
             return JSONResponse({"detail": "MCP disabled"}, status_code=404)
@@ -106,7 +106,7 @@ def register_admin_mcp(app, session_factory=SessionLocal):
         except Exception as exc:
             # Database errors may include SQL parameters with private patient data.
             logger.error("MCP operation failed (%s)", type(exc).__name__)
-            return CallToolResult(is_error=True, content=[TextContent(type="text", text="Patient administration operation failed")])
+            return CallToolResult(is_error=True, content=[TextContent(type="text", text="Unable to complete the care profile action")])
         if changed:
             # The event loop delivers schedule notifications after the write and audit commit.
             try:
@@ -116,10 +116,10 @@ def register_admin_mcp(app, session_factory=SessionLocal):
         return CallToolResult(structured_content=result, content=[TextContent(type="text", text=json.dumps(result))])
 
     server = Server(
-        "Smart Home Health", version="0.8.4",
+        "Smart Home Health", version="0.8.5",
         instructions=("Read get_calendar, get_medication_plan, get_providers, or get_businesses before writing. "
-                      "Use the patient ID and revision from the directory or plan being changed. "
-                      "Providers belong to the patient. Businesses are shared across their account. "
+                      "Use the care profile ID and revision from the directory or plan being changed. "
+                      "Providers belong to one care profile. Businesses are shared across the account. "
                       "Deleting a provider or business deactivates the record. Calendar edits use the entry ID "
                       "and affect the whole series for recurring events."),
         on_list_tools=list_tools, on_call_tool=call_tool,

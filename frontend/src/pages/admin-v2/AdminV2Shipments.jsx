@@ -282,14 +282,14 @@ const AdminV2Shipments = () => {
   );
 
   if (loadingPatients) {
-    return <AdminV2Layout><div className="admin-v2-loading">Loading patients…</div></AdminV2Layout>;
+    return <AdminV2Layout><div className="admin-v2-loading">Loading care profiles…</div></AdminV2Layout>;
   }
 
   if (!selectedPatient) {
     return (
       <AdminV2Layout>
         <div className="admin-v2-page">
-          <PatientGate message="Choose a patient to view their deliveries." />
+          <PatientGate message="Whose deliveries would you like to see?" />
         </div>
       </AdminV2Layout>
     );

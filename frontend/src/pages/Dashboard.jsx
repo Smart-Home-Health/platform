@@ -1011,12 +1011,12 @@ export default function Dashboard() {
       <ModalBase
         isOpen={!unlockModalOpen && (showPatientModal || (!loadingPatients && !selectedPatient))}
         onClose={() => { if (selectedPatient) setShowPatientModal(false); }}
-        title="Select Patient"
+        title="Choose a care profile"
         dock={false}
         dismissible={false}
       >
         {loadingPatients ? (
-          <div>Loading patients…</div>
+          <div>Loading care profiles…</div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
             {patients.filter(p => p.is_active).map((p) => (
@@ -1050,7 +1050,7 @@ export default function Dashboard() {
               </button>
             ))}
             {patients.filter(p => p.is_active).length === 0 && (
-              <div>No active patients found.</div>
+              <div>No active care profiles.</div>
             )}
           </div>
         )}

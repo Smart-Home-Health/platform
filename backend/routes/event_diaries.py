@@ -84,12 +84,12 @@ def patient_access(patient_id: int, db: Session = Depends(get_db), user=Depends(
     patient = db.get(Patient, patient_id)
     if (not patient or patient.account_id != user.account_id
             or (visible is not None and patient_id not in visible)):
-        raise HTTPException(404, 'Patient not found')
+        raise HTTPException(404, 'Care profile not found')
     if user.is_superuser:
         return True
     grant = db.query(PatientAccess).filter_by(patient_id=patient_id, user_id=user.id, is_active=True).first()
     if not grant or (grant.expires_at and grant.expires_at <= datetime.utcnow()):
-        raise HTTPException(404, 'Patient not found')
+        raise HTTPException(404, 'Care profile not found')
     return (grant.access_level != AccessLevel.VIEWER and
             (user.has_permission('vitals.record') or user.has_permission('vitals.create')))
 

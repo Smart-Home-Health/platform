@@ -127,7 +127,7 @@ export default function GoalHistoryModal({ open, onOpenChange, goals = [], forma
         </p>
 
         {versions.length === 0 ? (
-          <p className="nplan-empty">No targets have been set for this patient yet.</p>
+          <p className="nplan-empty">No targets have been set for this care profile yet.</p>
         ) : (
           <>
             {activeSeries.length > 0 && (

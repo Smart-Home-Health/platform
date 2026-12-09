@@ -55,7 +55,7 @@ export function concerningMessage({ value, unit, range, patientFirstName, vitalK
   const who = patientFirstName ? `${patientFirstName}'s` : 'the';
   const span = `(${lo ?? '…'}–${hi ?? '…'}${unit === '%' ? '%' : ''})`;
   const direction = lo != null && value < lo ? 'below' : 'above';
-  const check = PHYSICAL_CHECKS[vitalKey] || 'Check the patient, then confirm.';
+  const check = PHYSICAL_CHECKS[vitalKey] || `Check how ${patientFirstName || 'the person'} is doing, then confirm.`;
   return `${shown} is ${direction} ${who} expected range ${span}. ${check}`;
 }
 

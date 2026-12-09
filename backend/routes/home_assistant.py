@@ -252,11 +252,11 @@ def _validate_target(db: Session, account_id: int, data: dict) -> None:
         vital_type = data.get("vital_type")
         if not patient_id or not vital_type:
             raise HTTPException(status_code=400,
-                                detail="Vital mappings need patient_id and vital_type")
+                                detail="Choose a care profile and a vital to record.")
         patient = db.query(Patient).filter(Patient.id == patient_id).first()
         if patient is None or (patient.account_id is not None
                                and patient.account_id != account_id):
-            raise HTTPException(status_code=404, detail="Patient not found")
+            raise HTTPException(status_code=404, detail="Care profile not found")
         if vital_type not in _STANDARD_VITAL_TYPES:
             from models.custom_vital_definition import CustomVitalDefinition
             custom = db.query(CustomVitalDefinition).filter(

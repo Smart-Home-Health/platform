@@ -152,7 +152,7 @@ export default function EquipmentModal({ isOpen = true, onClose }) {
       <span className="mp-modal-title-sub">
         {selectedPatient
           ? `${selectedPatient.first_name} ${selectedPatient.last_name} · ${view === 'history' ? 'History' : 'Supplies'}`
-          : 'No patient selected'}
+          : 'No care profile selected'}
       </span>
     </span>
   );
@@ -164,7 +164,7 @@ export default function EquipmentModal({ isOpen = true, onClose }) {
           <PanelViewSwitcher views={views} value={view} onChange={setView} />
           <div className="eq-scroll">
             {!patientId ? (
-              <div className="ld-dose-empty">Select a patient to see their supplies</div>
+              <div className="ld-dose-empty">Choose a care profile to see supplies.</div>
             ) : view === 'history' ? (
               <EquipmentHistory
                 items={equipment}

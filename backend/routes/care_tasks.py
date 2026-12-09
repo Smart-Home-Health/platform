@@ -710,7 +710,7 @@ async def get_care_task_history_endpoint(
     Get care task completion history with filtering options
     
     Query parameters:
-    - patient_id: Filter by patient ID
+    - patient_id: Filter by care profile ID
     - task_id: Filter by specific task ID
     - task_name: Filter by task name (partial match)
     - category_id: Filter by category ID

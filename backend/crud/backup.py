@@ -134,14 +134,14 @@ def export_patient_to_targz(db: Session, patient_id: int, account_id: int) -> Tu
         present = {sample_id for sample_id, in db.query(pulse.id).filter(
             pulse.patient_id == patient_id, pulse.id.in_(alert_samples)).all()}
         if alert_samples - present:
-            raise ValueError('Monitoring alert history references missing patient pulse-ox samples')
+            raise ValueError('Some pulse-ox readings referenced by this profile’s alerts are missing')
     referenced = {row[field] for name, values in rows.items() for row in values
                   for field in user_fields(MODELS[name]) if row.get(field) is not None}
     users = db.query(User).filter(User.id.in_(referenced)).all() if referenced else []
     if any(user.account_id != account_id for user in users):
-        raise ValueError('Patient history references a user from a different account')
+        raise ValueError('This care history references a user from a different account')
     if referenced - {user.id for user in users}:
-        raise ValueError('Patient history references a missing caregiver')
+        raise ValueError('This care history references a missing caregiver')
     users_referenced = {user.id: {'username': user.username, 'full_name': user.full_name}
                         for user in users}
     contents = {name + '.json': values for name, values in rows.items()}
@@ -168,7 +168,7 @@ def export_patient_to_targz(db: Session, patient_id: int, account_id: int) -> Tu
         for member, values in contents.items():
             _add_to_tar(tar, member, json.dumps(values, default=_json_default).encode('utf-8'))
         _add_to_tar(tar, 'manifest.json', json.dumps(manifest, default=_json_default).encode('utf-8'))
-    safe_last = ''.join(c for c in (patient.get('last_name') or 'patient') if c.isalnum() or c in '-_') or 'patient'
+    safe_last = ''.join(c for c in (patient.get('last_name') or 'profile') if c.isalnum() or c in '-_') or 'profile'
     filename = f"shh-backup-{safe_last}-{patient_id}-{datetime.utcnow().strftime('%Y%m%d-%H%M%S')}.tar.gz"
     return buf.getvalue(), filename
 
@@ -255,7 +255,7 @@ def _read_archive(archive_bytes: bytes) -> Dict[str, Any]:
                     with tar.extractfile(member) as f:
                         contents[member.name] = json.loads(f.read().decode('utf-8'))
     except (tarfile.TarError, UnicodeError, json.JSONDecodeError, OSError) as exc:
-        raise ValueError('Invalid patient backup archive') from exc
+        raise ValueError('Invalid care profile backup archive') from exc
     return contents
 
 
@@ -301,12 +301,12 @@ def _validate_archive(archive_bytes, contents):
     strict = fmt >= 4
     patients = contents.get('patient.json')
     if not isinstance(patients, list) or len(patients) != 1 or not isinstance(patients[0], dict):
-        raise ValueError('Archive must contain exactly one patient in patient.json')
+        raise ValueError('The backup must contain exactly one care profile')
     patient = patients[0]
     source_account = manifest.get('source_account_id', patient.get('account_id'))
     source_patient = patient.get('id')
     if strict and (type(source_account) is not int or type(source_patient) is not int):
-        raise ValueError('Manifest is missing source account or patient identity')
+        raise ValueError('The backup manifest is missing the source account or care profile ID')
     users = contents.get('users_referenced.json', {})
     if not isinstance(users, dict) or any(not isinstance(info, dict) or
             not isinstance(info.get('username'), str) for info in users.values()):
@@ -362,7 +362,7 @@ def _validate_archive(archive_bytes, contents):
         if any(type(value) is not int or value < 0 for value in counts.values()):
             raise ValueError('Invalid manifest row count')
         if not isinstance(manifest.get('patient'), dict) or manifest['patient'].get('id') != source_patient:
-            raise ValueError('Manifest patient does not match patient.json')
+            raise ValueError('The care profile in the backup does not match its manifest')
     else:
         expected.update(name + '.json' for name in STREAMED)
         if members - expected:
@@ -458,7 +458,7 @@ def _restore_records(db, archive_bytes, account_id, manifest, rows, contents, me
     p['creating_org_id'] = None
     p['claimed_at'] = None
     if p.get('ha_user_id'):
-        warnings.append('The source HA identity link was cleared; link the restored patient to the intended Home Assistant identity separately.')
+        warnings.append('Link the restored care profile to its Home Assistant account again.')
     p['ha_user_id'] = None
     if p.get('medical_record_number') and db.query(Patient).filter(Patient.medical_record_number == p['medical_record_number']).first():
         p['medical_record_number'] += '-restored-' + uuid.uuid4().hex[:12]
@@ -500,7 +500,7 @@ def _restore_records(db, archive_bytes, account_id, manifest, rows, contents, me
             row['account_id'] = account_id
         if 'patient_id' in columns:
             if source.get('patient_id') not in (None, old_patient_id):
-                raise ValueError(f'Cross-patient record in {name}')
+                raise ValueError(f'Record belongs to a different care profile in {name}')
             row['patient_id'] = new_patient_id
         for field in user_fields(model):
             if field in row:
@@ -560,7 +560,7 @@ def _restore_records(db, archive_bytes, account_id, manifest, rows, contents, me
                     suffix = f' (imported {old_id}-{attempt})'
                     row['name'] = original[:200-len(suffix)] + suffix
                     attempt += 1
-                warnings.append('A shared nutrition item name duplicated a patient item; the imported copy was renamed to preserve both.')
+                warnings.append('A shared nutrition item had the same name as an item in this care profile. The imported copy was renamed to keep both.')
             nutrition_names.add(row['name'])
         if name == 'vent_imports':
             row['id'] = vent_ids[old_id]

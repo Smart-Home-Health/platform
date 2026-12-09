@@ -33,7 +33,7 @@ const AdminV2VitalsCapture = () => {
     <AdminV2Layout>
       <div className="admin-v2-page">
         {!selectedPatient ? (
-          <PatientGate message="Choose a patient to capture vitals." />
+          <PatientGate message="Whose vital signs would you like to record?" />
         ) : (
           <div className="vitals-capture vc-embedded">
             <CaptureVitalsPanel patient={selectedPatient} connection={connection} embedded />

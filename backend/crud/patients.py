@@ -50,9 +50,9 @@ def get_visible_patient_ids(db: Session, user) -> Optional[set]:
 
     Returns ``None`` for unrestricted access (system admins / superusers see
     every patient). Otherwise returns the set of patient IDs explicitly granted
-    to the user via active PatientAccess rows (may be empty). This is the single
-    source of truth for patient-list scoping — both /api/patients and the
-    dashboard summary use it so they can't drift apart.
+    to the user via active PatientAccess rows (may be empty). Used by the
+    profile directory and avatar routes. The dashboard checks household
+    membership and grant expiration before including live readings.
     """
     from schemas.patient import PatientAccess
 
@@ -218,7 +218,7 @@ def set_background_patient_id(db: Session, patient_id: int) -> bool:
         DEFAULT_BACKGROUND_PATIENT_SETTING,
         patient_id,
         data_type="integer",
-        description="Patient ID used by background/event-driven work that has no user context",
+        description="Care profile used for background tasks and device events",
     )
 
 
@@ -235,7 +235,7 @@ def set_current_patient(db: Session, patient_id: int) -> bool:
         "current_patient_id", 
         patient_id,  # Pass as integer, save_setting will convert to string
         data_type="integer",
-        description="ID of the currently selected patient for dashboard tracking"
+        description="Care profile selected on the dashboard"
     )
     
     return result

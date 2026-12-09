@@ -85,9 +85,9 @@ export default function TopBar({
         <span className="ld-brand-name">Smart Home Health</span>
       </button>
 
-      <button type="button" className="ld-patient" onClick={onPatientClick} title="Switch patient">
-        <span className="ld-topbar-caption">Patient</span>
-        <span className="ld-patient-name">{patientName || 'Select patient'}</span>
+      <button type="button" className="ld-patient" onClick={onPatientClick} title="Switch profile">
+        <span className="ld-topbar-caption">Care profile</span>
+        <span className="ld-patient-name">{patientName || 'Choose a profile'}</span>
       </button>
 
       <div className="ld-page-label">

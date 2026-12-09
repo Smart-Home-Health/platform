@@ -276,10 +276,10 @@ def administer_medication(db: Session, med_id, dose_amount, schedule_id=None, sc
 
         # For patient-specific medications, we need a patient context (request body or current patient)
         if med.patient_id is not None and current_patient_id is None:
-            logger.error("Cannot administer patient-specific medication without current patient set")
+            logger.error("Choose a care profile before recording this medication")
             return False
         if med.patient_id is not None and current_patient_id is not None and med.patient_id != current_patient_id:
-            logger.error("Patient context does not match medication's patient")
+            logger.error("This medication belongs to a different care profile")
             return False
 
         # Only deduct from quantity if dose_amount > 0 (don't deduct for skipped doses).
@@ -825,7 +825,7 @@ def get_medication_history(db: Session, limit=25, medication_name=None, start_da
         start_date: Filter by start date (YYYY-MM-DD format)
         end_date: Filter by end date (YYYY-MM-DD format)  
         status_filter: Filter by status ('late', 'early', 'skipped', 'on-time')
-        patient_id: Filter by patient ID
+        patient_id: Filter by care profile ID
         medication_id: Filter to exactly one medication. Prefer this over
             medication_name when the caller already knows the id — the name
             filter is a substring match, so 'Pro' also returns Propranolol.

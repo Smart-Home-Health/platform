@@ -60,7 +60,7 @@ describe('AdminV2SettingsGeneral', () => {
   it('renders vc sections rather than shadcn cards', async () => {
     await renderPage();
     const titles = [...document.querySelectorAll('.cfg-title')].map(t => t.textContent);
-    expect(titles).toEqual(['Application Settings', 'Patient Settings', 'About']);
+    expect(titles).toEqual(['Application Settings', 'Care profile settings', 'About']);
     // No shadcn island left on the page.
     expect(document.querySelector('.tw')).not.toBeInTheDocument();
     expect(document.querySelectorAll('.em-input').length).toBeGreaterThan(0);
@@ -115,7 +115,7 @@ describe('AdminV2SettingsGeneral', () => {
       fireEvent.change(document.querySelector('#cfg-min-spo2'), { target: { value: '88' } });
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Save Patient Settings/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Save care profile settings/i }));
     });
     expect(setSetting).toHaveBeenCalledWith('min_spo2', 88, 'int', expect.any(String));
   });

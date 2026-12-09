@@ -109,7 +109,7 @@ def get_body_locations():
 
 @router.get("", response_model=dict)
 def list_symptoms(
-    patient_id: Optional[int] = Query(None, description="Filter by patient ID"),
+    patient_id: Optional[int] = Query(None, description="Filter by care profile ID"),
     symptom_type: Optional[str] = Query(None, description="Filter by symptom type"),
     include_resolved: bool = Query(True, description="Include resolved symptoms"),
     page: int = Query(1, ge=1, description="Page number"),

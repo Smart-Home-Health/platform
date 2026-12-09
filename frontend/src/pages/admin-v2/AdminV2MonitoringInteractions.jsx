@@ -104,7 +104,7 @@ export default function AdminV2MonitoringInteractions() {
   if (!selectedPatient) {
     return (
       <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--vc-text-secondary)' }}>
-        <p>Select a patient to view medication-vital interactions.</p>
+        <p>Choose a care profile to see how medications and vital signs relate.</p>
       </div>
     );
   }

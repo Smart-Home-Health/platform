@@ -394,7 +394,7 @@ const AdminV2HomeAssistant = () => {
 
           <CfgSection
             title="Entity mappings"
-            subtitle="Each mapped entity is recorded as a patient vital or an environmental reading whenever its value changes in HA."
+            subtitle="When a value changes in Home Assistant, the hub saves it as a vital sign or an environmental reading."
             aside={
               <button type="button" className="cfg-ghost" onClick={() => openDialog()}>
                 <PlusIcon size={14} /> Add mapping
@@ -522,20 +522,20 @@ const AdminV2HomeAssistant = () => {
             <EmField label="Record as" htmlFor="ha-target-kind">
               <EmSelect id="ha-target-kind" value={form.target_kind}
                         onChange={(e) => setField('target_kind', e.target.value)}>
-                <option value="vital">Patient vital</option>
+                <option value="vital">Vital sign</option>
                 <option value="environment">Environmental reading</option>
               </EmSelect>
             </EmField>
 
             {form.target_kind === 'vital' ? (
               <CfgFields>
-                <EmField label="Patient" htmlFor="ha-patient">
+                <EmField label="Care profile" htmlFor="ha-patient">
                   <EmSelect id="ha-patient" value={form.patient_id}
                             onChange={(e) => setField('patient_id', e.target.value)}>
                     <option value="">Choose…</option>
                     {patients.map((p) => (
                       <option key={p.id} value={String(p.id)}>
-                        {[p.first_name, p.last_name].filter(Boolean).join(' ') || `Patient ${p.id}`}
+                        {[p.first_name, p.last_name].filter(Boolean).join(' ') || `Care profile ${p.id}`}
                       </option>
                     ))}
                   </EmSelect>

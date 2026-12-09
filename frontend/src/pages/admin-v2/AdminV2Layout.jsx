@@ -229,7 +229,7 @@ const getCurrentSection = (pathname) => {
 
 const RESTRICTED_NAV_PATHS = ['/care', '/care/schedule', '/care/vitals', '/care/symptoms'];
 
-const AdminV2Layout = ({ children }) => {
+const AdminV2Layout = ({ children, dashboardTitle }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -313,7 +313,7 @@ const AdminV2Layout = ({ children }) => {
     closeMobileMenu();
     
     // Update URL param if we're on a page that uses patient param
-    const patientPages = ['/care/calendar', '/care/diary', '/care/medications', '/care/care-tasks', '/care/equipment', '/care/nutrition', '/care/schedule', '/care/providers'];
+    const patientPages = ['/care/calendar', '/care/diary', '/care/medications', '/care/care-tasks', '/care/equipment', '/care/nutrition', '/care/schedule', '/care/providers', '/care/monitoring'];
     const isPatientPage = patientPages.some(p => location.pathname.startsWith(p));
     if (isPatientPage && patient) {
       navigate(`${location.pathname}?patient=${patient.id}`);
@@ -381,8 +381,7 @@ const AdminV2Layout = ({ children }) => {
 
   // Get URL with preserved query params for certain sections
   const getNavUrl = (path) => {
-    // For medications, care-tasks, and equipment sections, preserve patient param
-    if (path.startsWith('/care/medications') || path.startsWith('/care/care-tasks') || path.startsWith('/care/equipment')) {
+    if (['/care/medications', '/care/care-tasks', '/care/equipment', '/care/monitoring'].some(section => path.startsWith(section))) {
       const patientId = searchParams.get('patient');
       if (patientId) {
         return `${path}?patient=${patientId}`;
@@ -524,8 +523,8 @@ const AdminV2Layout = ({ children }) => {
                   <PatientsIcon size={16} />
                 </div>
                 <div className="admin-v2-patient-selector-details">
-                  <span className="admin-v2-patient-selector-name">Select Patient</span>
-                  <span className="admin-v2-patient-selector-meta">No patient selected</span>
+                  <span className="admin-v2-patient-selector-name">Choose a care profile</span>
+                  <span className="admin-v2-patient-selector-meta">No care profile selected</span>
                 </div>
                 <ChevronRightIcon size={16} className={`admin-v2-patient-selector-arrow ${showPatientDropdown ? 'open' : ''}`} />
               </>
@@ -535,7 +534,7 @@ const AdminV2Layout = ({ children }) => {
           {showPatientDropdown && (
             <div className="admin-v2-patient-dropdown">
               <div className="admin-v2-patient-dropdown-header">
-                <span>Select Patient</span>
+                <span>Choose a care profile</span>
                 {selectedPatient && (
                   <button 
                     className="admin-v2-patient-dropdown-clear"
@@ -558,7 +557,7 @@ const AdminV2Layout = ({ children }) => {
                 {loadingPatients ? (
                   <div className="admin-v2-patient-dropdown-loading">Loading...</div>
                 ) : patients.filter(p => p.is_active).length === 0 ? (
-                  <div className="admin-v2-patient-dropdown-empty">No patients found</div>
+                  <div className="admin-v2-patient-dropdown-empty">No care profiles found</div>
                 ) : (
                   patients.filter(p => p.is_active).map(patient => (
                     <button
@@ -671,9 +670,7 @@ const AdminV2Layout = ({ children }) => {
             Grouped in one sticky container so they never overlap each other (two sibling
             sticky bars would collide at top:0 and one would hide the other). */}
         <div className="admin-v2-pinned-top">
-          {/* Mobile header - labeled NAV button, section + patient context,
-              live connection chip (visible only on small screens) */}
-          <header className="admin-v2-mobile-header">
+          <header className={dashboardTitle ? 'admin-v2-mobile-header people-heading' : 'admin-v2-mobile-header'}>
             <button
               type="button"
               className="admin-v2-mobile-menu-btn"
@@ -684,8 +681,10 @@ const AdminV2Layout = ({ children }) => {
               <span className="admin-v2-mobile-menu-caption">Nav</span>
             </button>
             <div className="admin-v2-mobile-header-titles">
-              <span className="admin-v2-mobile-header-title">{activeNavLabel}</span>
-              {(selectedPatient || activeSubNavLabel) && (
+              {dashboardTitle
+                ? <h1 className="admin-v2-mobile-header-title">{dashboardTitle}</h1>
+                : <span className="admin-v2-mobile-header-title">{activeNavLabel}</span>}
+              {!dashboardTitle && (selectedPatient || activeSubNavLabel) && (
                 <span className="admin-v2-mobile-header-sub">
                   {[selectedPatient && `${selectedPatient.first_name} ${selectedPatient.last_name}`,
                     activeSubNavLabel]
