@@ -19,6 +19,7 @@ Medication management CRUD operations
 import logging
 from datetime import datetime, timedelta, timezone
 from croniter import croniter
+from crud.patients import patient_account_scope
 from crud.reminder_windows import new_reminder_window, medication_window_fields
 from sqlalchemy.orm import Session
 from schemas.medication import Medication
@@ -259,28 +260,31 @@ def delete_medication(db: Session, med_id):
 
 def administer_medication(db: Session, med_id, dose_amount, schedule_id=None, scheduled_time=None,
                           notes=None, patient_id=None, administered_at=None, administered_by=None):
+    from crud.schedule_manager import lock_patient
+
     try:
-        med = db.query(Medication).filter(Medication.id == med_id).first()
-        if not med or med.quantity is None or dose_amount is None:
+        if patient_id is None or dose_amount is None:
             return False
 
-        # Use provided patient_id or fall back to current patient from settings
-        current_patient_id = patient_id
-        if current_patient_id is None:
-            raw = get_setting(db, 'current_patient_id')
-            if raw:
-                try:
-                    current_patient_id = int(raw)
-                except (ValueError, TypeError):
-                    current_patient_id = None
-
-        # For patient-specific medications, we need a patient context (request body or current patient)
-        if med.patient_id is not None and current_patient_id is None:
-            logger.error("Choose a care profile before recording this medication")
+        # Match the plan writer's lock order. Keep the item, stock and schedule
+        # stable through the log insert, including for skips and legacy clients.
+        lock_patient(db, patient_id)
+        med = db.query(Medication).filter(
+            Medication.id == med_id,
+            patient_account_scope(db, Medication, patient_id),
+            (Medication.patient_id == patient_id) | Medication.patient_id.is_(None),
+        ).with_for_update().populate_existing().one_or_none()
+        if med is None or med.quantity is None:
             return False
-        if med.patient_id is not None and current_patient_id is not None and med.patient_id != current_patient_id:
-            logger.error("This medication belongs to a different care profile")
-            return False
+        schedule = None
+        if schedule_id is not None:
+            schedule = db.query(MedicationSchedule).filter(
+                MedicationSchedule.id == schedule_id,
+                MedicationSchedule.medication_id == med_id,
+                (MedicationSchedule.patient_id == patient_id) | MedicationSchedule.patient_id.is_(None),
+            ).with_for_update(read=True).populate_existing().one_or_none()
+            if schedule is None:
+                return False
 
         # Only deduct from quantity if dose_amount > 0 (don't deduct for skipped doses).
         # Refuse when there isn't enough on hand — the caller must update the
@@ -306,36 +310,32 @@ def administer_medication(db: Session, med_id, dose_amount, schedule_id=None, sc
             log_time = now
 
         administered_early = administered_late = False
-        if schedule_id and scheduled_dt is not None and float(dose_amount) > 0:
+        if schedule is not None and scheduled_dt is not None and float(dose_amount) > 0:
             offset = log_time - scheduled_dt
             administered_early = offset < -timedelta(minutes=15)
             administered_late = offset > timedelta(minutes=15)
 
         # Older charting clients may supply the schedule but omit its firing.
         # The schedule view credits the nearest firing within its matching window.
-        if schedule_id and scheduled_dt is None and current_patient_id is not None:
+        if schedule is not None and scheduled_dt is None:
             from crud.medication_occurrences import nearest_logged_firing
-            from crud.schedule_manager import lock_patient
             from schemas.schedule_reminder import ScheduleReminder
 
-            schedule = db.query(MedicationSchedule).filter_by(id=schedule_id, medication_id=med_id).first()
-            if schedule is not None:
-                lock_patient(db, current_patient_id)
-                firing = nearest_logged_firing(schedule.cron_expression, log_time)
-                if firing is not None:
-                    db.query(ScheduleReminder).filter_by(patient_id=current_patient_id, category='medications',
-                        schedule_id=schedule.id, scheduled_at=firing).update({
-                        ScheduleReminder.remind_at: None, ScheduleReminder.notified_at: None,
-                        ScheduleReminder.updated_at: now, ScheduleReminder.updated_by: administered_by,
-                    })
+            firing = nearest_logged_firing(schedule.cron_expression, log_time)
+            if firing is not None:
+                db.query(ScheduleReminder).filter_by(patient_id=patient_id, category='medications',
+                    schedule_id=schedule.id, scheduled_at=firing).update({
+                    ScheduleReminder.remind_at: None, ScheduleReminder.notified_at: None,
+                    ScheduleReminder.updated_at: now, ScheduleReminder.updated_by: administered_by,
+                })
         # Record log
         log = MedicationLog(
             medication_id=med_id,
-            patient_id=current_patient_id,  # Always use current patient for logs
+            patient_id=patient_id,
             schedule_id=schedule_id,
             administered_at=log_time,
             dose_amount=dose_amount,
-            is_scheduled=bool(schedule_id),
+            is_scheduled=schedule is not None,
             # Migration 001 stores this occurrence as a naive UTC timestamp.
             scheduled_time=scheduled_dt.replace(tzinfo=None) if scheduled_dt is not None else None,
             administered_early=administered_early,
@@ -352,7 +352,7 @@ def administer_medication(db: Session, med_id, dose_amount, schedule_id=None, sc
         # Tell live dashboards to refetch the (patient-scoped) medications badge.
         try:
             from event_publisher import publish_due_counts_changed
-            publish_due_counts_changed("medications", current_patient_id)
+            publish_due_counts_changed("medications", patient_id)
         except Exception as e:
             logger.error(f"Failed to publish medications due-count change: {e}")
         return True

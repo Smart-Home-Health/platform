@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from typing import List, Optional
 from db import get_db
 from crud.calendar_coverage import add_calendar_details
-from dependencies import optional_calendar_reader
+from dependencies import optional_calendar_reader, require_writable_schedule_profile
 from dependencies import require_schedule_edit, require_read_access, get_current_user, require_permission, legacy_schedule_patient
 from models.users import User
 from models.care_tasks import (
@@ -511,11 +511,19 @@ async def complete_care_task_ad_hoc_endpoint(
     current_user: User = Depends(get_current_user),
 ):
     """Mark a care task done outside of any schedule (PRN)."""
+    task = db.get(CareTask, task_id)
+    if (task is None or task.account_id not in (None, current_user.account_id)
+            or (data.patient_id is not None and task.patient_id not in (None, data.patient_id))):
+        raise HTTPException(404, "Care task not found")
+    patient_id = data.patient_id if data.patient_id is not None else task.patient_id
+    if patient_id is None:
+        # An older client omitted the profile on a shared task. Never fall back
+        # to the first active patient across all households.
+        patient_id = db.query(Patient.id).filter_by(
+            account_id=current_user.account_id, is_active=True,
+        ).order_by(Patient.id).limit(1).scalar()
+    require_writable_schedule_profile(db, current_user, patient_id)
     try:
-        care_task = get_care_task(db, task_id)
-        if not care_task:
-            return JSONResponse(status_code=404, content={"detail": "Care task not found"})
-
         log_id = complete_care_task(
             db=db,
             task_id=task_id,
@@ -525,19 +533,20 @@ async def complete_care_task_ad_hoc_endpoint(
             notes=data.notes,
             status="completed",
             performed_by=current_user.id,
-            patient_id=data.patient_id,
+            patient_id=patient_id,
         )
         if not log_id:
             return JSONResponse(status_code=500, content={"detail": "Failed to record care task"})
 
-        is_nutrition_task = is_nutrition_category(care_task.get('category_name'))
+        category_name = task.category.name if task.category else None
+        is_nutrition_task = is_nutrition_category(category_name)
         return {
             "id": log_id,
             "status": "success",
             "care_task": {
-                "id": care_task['id'],
-                "name": care_task['name'],
-                "category": care_task.get('category_name'),
+                "id": task.id,
+                "name": task.name,
+                "category": category_name,
                 "is_nutrition_related": is_nutrition_task,
             },
             "requires_nutrition_tracking": is_nutrition_task,

@@ -39,8 +39,9 @@ import { useChartColors } from '../../hooks/useChartColors';
 import { useThemeTokens } from '../../hooks/useThemeTokens';
 import { hexAlpha } from '../../utils/themeTokens';
 import { alarmsFor } from './reports/dayOverDay';
+import { useReportRequest } from './reports/useReportRequest';
 import {
-  VITALS, weekLabel, shiftWeek, toDateStr, weekDays, dayLabel, weekdayLabel,
+  weekLabel, shiftWeek, toDateStr, weekDays, dayLabel, weekdayLabel,
   alignSeries, vitalRows, careGroups, careTotals, peakDay, equipmentRollup,
   headlineTiles, formatNumber, buildSummary,
 } from './reports/weekly';
@@ -54,11 +55,7 @@ const AdminV2ReportsWeekly = () => {
 
   const today = toDateStr(new Date());
   const [endDate, setEndDate] = useState(today);
-  const [data, setData] = useState(null);
   const [settings, setSettings] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [shared, setShared] = useState(null);
   // The band is the point of these charts — a week of averages hides the dips —
   // but on a patient whose lows are mostly sensor dropouts it swamps the line,
   // so it can be turned off rather than being all or nothing.
@@ -82,28 +79,10 @@ const AdminV2ReportsWeekly = () => {
     return () => { live = false; };
   }, []);
 
-  useEffect(() => {
-    if (!selectedPatient) return undefined;
-    let live = true;
-    setLoading(true);
-    setError(null);
-    setShared(null);
-
-    const params = new URLSearchParams({ patient_id: selectedPatient.id, end_date: endDate });
-    apiFetch(`${config.apiUrl}/api/reports/weekly-summary?${params}`)
-      .then(async res => {
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.detail || `Server error ${res.status}`);
-        }
-        return res.json();
-      })
-      .then(d => { if (live) setData(d); })
-      .catch(e => { if (live) { setError(e.message); setData(null); } })
-      .finally(() => { if (live) setLoading(false); });
-
-    return () => { live = false; };
-  }, [selectedPatient, endDate]);
+  const { data, loading, error, shared, setShared } = useReportRequest('weekly-summary', {
+    patient_id: selectedPatient?.id,
+    end_date: endDate,
+  });
 
   const { series } = useThemeTokens();
   // Identity colours from the categorical ramp, resolved for canvas.
@@ -357,15 +336,15 @@ const AdminV2ReportsWeekly = () => {
     } catch {
       setShared(null);
     }
-  }, [data, selectedPatient, alarms]);
+  }, [data, selectedPatient, alarms, setShared]);
 
   const atCurrentWeek = endDate >= today;
   const symptoms = data?.symptoms || {};
 
   const body = () => {
-    if (!selectedPatient) return <div className="rpt-empty">Whose weekly summary would you like to see?</div>;
+    if (selectedPatient?.id == null) return <div className="rpt-empty">Whose weekly summary would you like to see?</div>;
     if (error) return <div className="rpt-error">{error}</div>;
-    if (loading && !data) return <div className="rpt-empty">Loading…</div>;
+    if (loading) return <div className="rpt-empty">Loading…</div>;
     if (!data) return null;
 
     return (
@@ -427,7 +406,7 @@ const AdminV2ReportsWeekly = () => {
           <section className="rpt-card">
             <div className="rpt-card-head">
               <span className="rpt-card-title">Care completion</span>
-              <span className={`rpt-card-note${totals.pct !== null && totals.pct < 90 ? ' rpt-warn' : ' rpt-ok'}`}>
+              <span className={`rpt-card-note${totals.tone ? ` rpt-${totals.tone}` : ''}`}>
                 {totals.pct === null ? '—' : `${totals.pct}% completed`}
               </span>
             </div>
@@ -438,7 +417,7 @@ const AdminV2ReportsWeekly = () => {
               <div key={g.label} className="wk-group">
                 <div className="wk-group-head">
                   {g.label}
-                  <span className="wk-group-count">{g.done} of {g.total}</span>
+                  {g.graded > 0 && <span className="wk-group-count">{g.done} of {g.graded}</span>}
                 </div>
                 <div className="wk-bar">
                   {g.segments.map(s => (
@@ -575,7 +554,7 @@ const AdminV2ReportsWeekly = () => {
         </div>
 
         <div className="rpt-window">
-          7-day overview · <strong>{VITALS.length ? `${rows.length}` : '0'}</strong> vitals recorded
+          7-day overview{data && <> · <strong>{rows.length}</strong> vitals recorded</>}
         </div>
 
         {body()}

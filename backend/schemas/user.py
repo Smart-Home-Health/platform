@@ -86,6 +86,12 @@ class UserCreate(UserBase):
     pin: Optional[str] = Field(None, min_length=4, max_length=8)
     is_system_admin: bool = False
     role_ids: List[int] = []
+
+    @field_validator('pin', 'email', mode='before')
+    @classmethod
+    def blank_optional_fields(cls, value):
+        # The directory's optional fields are posted as empty strings.
+        return None if value == '' else value
     
     @field_validator('pin')
     @classmethod

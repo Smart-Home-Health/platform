@@ -196,6 +196,12 @@
 .wk-legend i.ok { background: var(--rpt-ok); }
 .wk-legend i.warn { background: var(--rpt-alarm); }
 .wk-legend i.muted { background: var(--rpt-text-3); }
+/* Keep disputed entries distinct from adjacent amber missed or late segments. */
+.wk-seg.review, .wk-legend i.review {
+  background-color: var(--rpt-alarm);
+  background-image: repeating-linear-gradient(135deg, transparent 0 3px,
+    color-mix(in srgb, var(--rpt-surface) 30%, transparent) 3px 5px);
+}
 .wk-legend b { color: var(--rpt-text-2); }
 
 /* ---- bar charts ---- */
@@ -262,6 +268,13 @@
    the app chrome (sidebar, headers, `.rpt-actions`); this drops what is left
    that only exists to be pressed, and lets the cards use the page. */
 @media print {
-  .wk-nav, .wk-link { display: none !important; }
+  .wk-nav, .wk-link, .wk-shared { display: none !important; }
+  /* Keep dark counts legible with or without printed bar fills. */
+  .wk-bar, .wk-legend i {
+    --rpt-ok: #92d5a8;
+    --rpt-alarm: #f0b758;
+    --rpt-text-3: #aab5c1;
+  }
+  .wk-seg { color: #000; }
   .rpt { max-width: none; }
 }

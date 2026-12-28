@@ -16,7 +16,7 @@
 """
 Authentication routes for login, session management, and first-run setup
 """
-from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, status, Response, Request
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta
 from typing import List
@@ -43,14 +43,18 @@ from crud.users import (
     get_active_users_for_selection, has_any_admin_user, create_user,
     update_activity_timestamp, create_audit_log, get_role_by_name,
     assign_role_to_user, get_all_users, update_user, delete_user,
-    get_all_roles, assign_role_to_user as add_role_to_user,
+    get_all_roles,
     remove_role_from_user, update_user_password, update_user_pin,
     set_force_password_reset,
     is_account_locked, increment_account_failed_login, reset_account_failed_login,
     account_lock_seconds_remaining
 )
 from schemas.patient import Patient
-from dependencies import get_current_user, require_permission, get_current_account_id, get_current_account, require_full_auth, require_read_access
+from dependencies import (
+    account_user_or_404, authorized_role_changes, get_current_user, require_permission,
+    get_current_account_id, get_current_account, require_full_auth, require_read_access,
+    require_unlocked_admin, require_unlocked_user,
+)
 from models.users import User, Account
 import bcrypt
 
@@ -1338,7 +1342,7 @@ def get_session(
         account_id=account_id,
         auth_level="full",
         is_authenticated=True,
-        is_system_admin=current_user.is_system_admin,
+        is_system_admin=current_user.is_superuser,
         requires_full_password=current_user.needs_full_password(),
         read_restricted=read_restricted,
         last_activity=current_user.last_activity,
@@ -1375,7 +1379,7 @@ def update_my_preferences(
         account_id=current_user.account_id,
         auth_level="full",
         is_authenticated=True,
-        is_system_admin=current_user.is_system_admin,
+        is_system_admin=current_user.is_superuser,
         requires_full_password=current_user.needs_full_password(),
         last_activity=current_user.last_activity,
         last_full_password_login=current_user.last_full_password_login,
@@ -1469,9 +1473,11 @@ def get_user(
 def create_new_user(
     user_data: UserCreate,
     current_user: User = Depends(require_permission("users.create")),
+    _: User = Depends(require_unlocked_user),
     db: Session = Depends(get_db)
 ):
     """Create new user (requires users.create permission)"""
+    role_ids = authorized_role_changes(current_user, user_data.role_ids)
     # Check if username exists
     if get_user_by_username(db, user_data.username):
         raise HTTPException(
@@ -1489,13 +1495,14 @@ def create_new_user(
     # Create user
     user = create_user(
         db,
+        account_id=current_user.account_id,
         username=user_data.username,
         password=user_data.password,
         full_name=user_data.full_name,
         email=user_data.email,
         pin=user_data.pin,
         is_active=user_data.is_active,
-        role_ids=user_data.role_ids
+        role_ids=role_ids,
     )
     
     # Create audit log
@@ -1515,7 +1522,7 @@ def create_new_user(
         is_system_admin=user.is_system_admin,
         has_pin=bool(user.pin_hash),
         force_password_reset=user.force_password_reset,
-        roles=[{"id": r.id, "name": r.name, "display_name": r.display_name} for r in user.roles],
+        roles=user.roles,
         created_at=user.created_at,
         updated_at=user.updated_at,
         last_login=user.last_login
@@ -1527,15 +1534,20 @@ def update_existing_user(
     user_id: int,
     user_data: UserUpdate,
     current_user: User = Depends(require_permission("users.update")),
+    _: User = Depends(require_unlocked_user),
     db: Session = Depends(get_db)
 ):
     """Update user (requires users.update permission)"""
+    target = account_user_or_404(db, current_user, user_id)
+    role_ids = authorized_role_changes(current_user, user_data.role_ids, target)
     user = update_user(
         db,
         user_id=user_id,
         full_name=user_data.full_name,
         email=user_data.email,
-        is_active=user_data.is_active
+        clear_email='email' in user_data.model_fields_set and user_data.email is None,
+        is_active=user_data.is_active,
+        role_ids=role_ids,
     )
     
     if not user:
@@ -1566,7 +1578,7 @@ def update_existing_user(
         is_system_admin=user.is_system_admin,
         has_pin=bool(user.pin_hash),
         force_password_reset=user.force_password_reset,
-        roles=[{"id": r.id, "name": r.name, "display_name": r.display_name} for r in user.roles],
+        roles=user.roles,
         created_at=user.created_at,
         updated_at=user.updated_at,
         last_login=user.last_login
@@ -1577,15 +1589,11 @@ def update_existing_user(
 def delete_existing_user(
     user_id: int,
     current_user: User = Depends(require_permission("users.delete")),
+    _: User = Depends(require_unlocked_user),
     db: Session = Depends(get_db)
 ):
     """Delete user (requires users.delete permission)"""
-    user = get_user_by_id(db, user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found"
-        )
+    user = account_user_or_404(db, current_user, user_id)
     
     # Prevent deleting admin users
     if user.is_system_admin or any(r.name == 'system_admin' for r in user.roles):
@@ -1617,22 +1625,15 @@ def delete_existing_user(
 @router.post("/users/{user_id}/roles")
 def add_role(
     user_id: int,
-    role_data: dict,
-    current_user: User = Depends(require_permission("users.update")),
+    role_id: int = Body(...),
+    expires_at: datetime | None = Body(None),
+    current_user: User = Depends(require_unlocked_admin),
     db: Session = Depends(get_db)
 ):
-    """Assign role to user (requires users.update permission)"""
-    user = get_user_by_id(db, user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found"
-        )
-    
-    role_id = role_data.get("role_id")
-    expires_at = role_data.get("expires_at")
-    
-    success = add_role_to_user(db, user_id, role_id, expires_at)
+    """Assign a role within the administrator's account."""
+    account_user_or_404(db, current_user, user_id)
+
+    success = assign_role_to_user(db, user_id, role_id, expires_at)
     if not success:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1654,10 +1655,11 @@ def add_role(
 def remove_role(
     user_id: int,
     role_id: int,
-    current_user: User = Depends(require_permission("users.update")),
+    current_user: User = Depends(require_unlocked_admin),
     db: Session = Depends(get_db)
 ):
-    """Remove role from user (requires users.update permission)"""
+    """Remove a role within the administrator's account."""
+    account_user_or_404(db, current_user, user_id)
     success = remove_role_from_user(db, user_id, role_id)
     if not success:
         raise HTTPException(

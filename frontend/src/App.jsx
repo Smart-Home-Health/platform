@@ -71,6 +71,7 @@ import AdminV2Messages from './pages/admin-v2/AdminV2Messages';
 import AdminV2Reports from './pages/admin-v2/AdminV2Reports';
 import AdminV2ReportsOvernight from './pages/admin-v2/AdminV2ReportsOvernight';
 import AdminV2ReportsWeekly from './pages/admin-v2/AdminV2ReportsWeekly';
+import AdminV2ReportBuilder from './pages/admin-v2/AdminV2ReportBuilder';
 import AdminV2AccountSettings from './pages/admin-v2/AdminV2AccountSettings';
 import AdminV2Backup from './pages/admin-v2/AdminV2Backup';
 import AdminV2SystemHealth from './pages/admin-v2/AdminV2SystemHealth';
@@ -79,6 +80,7 @@ import AdminV2Environment from './pages/admin-v2/AdminV2Environment';
 import AdminV2HomeAssistant from './pages/admin-v2/AdminV2HomeAssistant';
 import AdminV2Connections from './pages/admin-v2/AdminV2Connections';
 import AdminV2Mqtt from './pages/admin-v2/AdminV2Mqtt';
+import AdminV2Email from './pages/admin-v2/settings/AdminV2Email';
 import { AdminV2SettingsGeneral } from './pages/admin-v2/settings';
 import FirstRunSetup from './components/FirstRunSetup';
 import { ActiveInputProvider } from './contexts/ActiveInputContext';
@@ -222,6 +224,7 @@ function AppContent() {
           <Route path="/care/reports/day-over-day" element={<ProtectedRoute><Layout><AdminV2Reports /></Layout></ProtectedRoute>} />
           <Route path="/care/reports/overnight" element={<ProtectedRoute><Layout><AdminV2ReportsOvernight /></Layout></ProtectedRoute>} />
           <Route path="/care/reports/weekly" element={<ProtectedRoute><Layout><AdminV2ReportsWeekly /></Layout></ProtectedRoute>} />
+          <Route path="/care/reports/builder" element={<ProtectedRoute><Layout><AdminV2ReportBuilder /></Layout></ProtectedRoute>} />
 
           {/* Care Configuration Routes (System-wide) */}
           <Route path="/care/configuration" element={<ProtectedRoute><Layout><AdminV2SettingsGeneral /></Layout></ProtectedRoute>} />
@@ -239,6 +242,7 @@ function AppContent() {
           <Route path="/care/configuration/patients/:patientId/home-assistant/topics" element={<ProtectedRoute><Layout><AdminV2CareProfileMqttTopics /></Layout></ProtectedRoute>} />
           <Route path="/care/configuration/patients/:patientId/context" element={<ProtectedRoute><Layout><AdminV2CareProfileContext /></Layout></ProtectedRoute>} />
           <Route path="/care/configuration/mqtt" element={<ProtectedRoute><Layout><AdminV2Mqtt /></Layout></ProtectedRoute>} />
+          <Route path="/care/configuration/email" element={<ProtectedRoute><Layout><AdminV2Email /></Layout></ProtectedRoute>} />
           <Route path="/care/configuration/backup" element={<ProtectedRoute><Layout><AdminV2Backup /></Layout></ProtectedRoute>} />
           <Route path="/care/configuration/system-health" element={<ProtectedRoute><Layout><AdminV2SystemHealth /></Layout></ProtectedRoute>} />
           <Route path="/care/configuration/security" element={<ProtectedRoute><Layout><AdminV2Security /></Layout></ProtectedRoute>} />

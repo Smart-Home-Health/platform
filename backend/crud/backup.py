@@ -330,11 +330,18 @@ def _validate_archive(archive_bytes, contents):
         archive_tables -= {'schedule_manager_profiles', 'schedule_manager_feeds', 'schedule_manager_actions', 'schedule_manager_recipients', 'feed_start_overrides'}
     predates_reminders = strict and schema_version in (1, 2, 3)
     missing_columns = {}
+    if strict and schema_version in (1, 2, 3, 4, 5, 6):
+        missing_columns['medication_schedules'] = ['cron_updated_at']
+    if strict and schema_version in (1, 2, 3, 4, 5):
+        missing_columns.update(medication_logs=['detached_schedule'], care_task_logs=['detached_schedule'])
+    if strict and schema_version in (1, 2, 3, 4, 5, 6, 7):
+        missing_columns.setdefault('medication_logs', []).append('source_local_candidate')
     if predates_reminders:
         archive_tables.remove('schedule_reminders')
-        missing_columns.update({name: 'reminder_window_minutes' for name in WINDOW_TABLES})
+        for name in WINDOW_TABLES:
+            missing_columns.setdefault(name, []).append('reminder_window_minutes')
     if calendar_preview:
-        missing_columns['care_calendar_coverage'] = 'effective_time'
+        missing_columns['care_calendar_coverage'] = ['effective_time']
     expected = {name + '.json' for name in archive_tables - STREAMED}
     expected.update(name + '.ndjson' for name in STREAMED)
     expected.update(('manifest.json', 'users_referenced.json'))
@@ -348,9 +355,10 @@ def _validate_archive(archive_bytes, contents):
             expected.add(item['member'])
     if strict:
         schema = {name: sorted(fields(MODELS[name])) for name in archive_tables}
-        for name, column in missing_columns.items():
-            schema[name].remove(column)
-        if type(schema_version) is not int or schema_version not in (1, 2, 3, 4, SCHEMA_VERSION) or manifest.get('tables') != schema:
+        for name, columns in missing_columns.items():
+            for column in columns:
+                schema[name].remove(column)
+        if type(schema_version) is not int or schema_version not in range(1, SCHEMA_VERSION + 1) or manifest.get('tables') != schema:
             raise ValueError('Unsupported backup schema; export and restore using a matching application version')
         if attachments is None:
             raise ValueError('Archive is missing attachment manifest')
@@ -368,12 +376,13 @@ def _validate_archive(archive_bytes, contents):
         if members - expected:
             raise ValueError('Archive contains unsupported members: ' + ', '.join(sorted(members - expected)))
     rows = {name: contents.get(name + '.json', []) for name in MODELS if name not in STREAMED}
-    for name, column in missing_columns.items():
+    for name, columns in missing_columns.items():
         for row in rows[name]:
             if not isinstance(row, dict) or set(row) != set(schema[name]):
                 raise ValueError(f'Missing or unsupported fields in {name}')
-            row[column] = None
-    validate_rows(rows, strict=strict, patient_id=source_patient, account_id=source_account)
+            row.update(dict.fromkeys(columns))
+    validate_rows(rows, strict=strict, patient_id=source_patient, account_id=source_account,
+                  schema_version=schema_version)
     if strict:
         for name, values in rows.items():
             if len(values) != manifest['counts'].get(name, 0):
@@ -427,6 +436,17 @@ def _restored_orm_row(model, values):
         ) else value
         for field, value in values.items()
     })
+
+
+def _source_log_order(row):
+    """Allocate replacement IDs in source order, even for unordered old exports."""
+    # Validation permits integer and string IDs. Sort numeric strings numerically
+    # without changing the actual identifiers used for foreign-key remapping.
+    source_id = row['id']
+    try:
+        return (0, int(source_id), isinstance(source_id, str), str(source_id))
+    except ValueError:
+        return (1, source_id)
 
 
 def _restore_records(db, archive_bytes, account_id, manifest, rows, contents, members, attachments):
@@ -602,6 +622,8 @@ def _restore_records(db, archive_bytes, account_id, manifest, rows, contents, me
         batch = []
         last_stream_id = None
         values = stream_rows(name) if name in STREAMED else rows[name]
+        if name in ('medication_logs', 'care_task_logs'):
+            values = sorted(values, key=_source_log_order)
         for source in values:
             if not isinstance(source, dict):
                 raise ValueError(f'Invalid record in {name}')

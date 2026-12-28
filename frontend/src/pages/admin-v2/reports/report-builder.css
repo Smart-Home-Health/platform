@@ -1,0 +1,105 @@
+/*
+ * Smart Home Health
+ * Copyright (C) 2026 John Carty
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+@import './report-surface.css';
+
+/* Measure space left after the admin rail, not the device width. */
+.rb { container-type: inline-size; }
+.rb-compose, .rb-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.9rem;
+  align-content: start;
+}
+@container (min-width: 55rem) {
+  .rb-compose {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+  }
+}
+.rb-profile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.85rem;
+  overflow-wrap: anywhere;
+}
+.rb-profile h1 { margin: 0 0 0.35rem; font: 600 1.35rem/1.25 var(--vc-font-sans); }
+.rb-profile .rpt-btn { flex: 0 1 auto; margin-left: auto; }
+@container (max-width: 31rem) {
+  .rb-profile .rpt-btn { flex: 1 0 100%; margin-top: 0.35rem; }
+}
+.rb-profile span { font-family: var(--vc-font-mono); font-size: 0.875rem; color: var(--rpt-text-2); }
+.rb .rpt-card-title { margin: 0; }
+.rb-body { padding: 0.9rem; }
+.rb-format { padding-top: 0; }
+.rb-format .vseg-field { max-width: 25rem; }
+.rb .vseg-btn.on:focus-visible { box-shadow: inset 0 0 0 2px var(--vc-text-on-accent); }
+.rb-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14.5rem), 1fr));
+  gap: 0.8rem;
+}
+.rb input.em-input[type="datetime-local"] { width: 100%; min-width: 0; }
+.rb-sections { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
+.rb-sections label { max-width: 100%; overflow-wrap: anywhere; }
+.rb .em-check { margin: 0; }
+.rb .em-check-label { line-height: 1.25; }
+.rb fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
+.rb .em-check-row { min-height: 44px; }
+
+.rb-hint { color: var(--rpt-text-2); margin: 0; font-size: 0.875rem; line-height: 1.5; }
+.rb a { color: var(--rpt-accent); text-decoration: underline; }
+.rb .rpt-btn:disabled { border-color: var(--rpt-line); background: var(--rpt-surface); color: var(--rpt-text-3); }
+.rb .rpt-card-head { flex-wrap: wrap; }
+.rb .rpt-card-note { color: var(--rpt-text-2); }
+
+/* report-surface resets the report select into a dot; restore the native field. */
+.rb select.em-input {
+  position: static;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  background: var(--rpt-raised);
+}
+.rb-review { display: block; overflow-wrap: anywhere; }
+.rb-review > span { display: block; margin-top: 0.45rem; }
+.rb .rb-hint, .rb .rpt-error { overflow-wrap: anywhere; }
+.rb .rpt-btn:focus-visible, .rb a:focus-visible { outline: 2px solid var(--vc-focus-ring); outline-offset: 2px; }
+
+.rb-time-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--rpt-alarm);
+}
+.rb-time-error .rpt-btn { flex: 0 1 auto; }
+
+.rb-schedules { margin: 0; padding: 0; list-style: none; }
+.rb-schedules li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: center;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.rb-schedules li + li { border-top: 1px solid var(--rpt-line); }
+
+.rb-schedules .rpt-btn { flex: 0 1 auto; }

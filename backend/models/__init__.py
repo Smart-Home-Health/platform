@@ -70,6 +70,7 @@ from models.patient_vital_range import PatientVitalRange
 from models.patient_env_range import PatientEnvRange
 from models.patient_vent_pin import PatientVentPin, PatientVentPinState
 from models.calendar_coverage import CalendarCoverage, CalendarCoverageCursor
+from models.reporting import ReportMailSettings, ReportSchedule
 from models.user_messages import UserMessage, UserMessageAcknowledgement
 from models.vent_ingested_files import VentIngestedFile
 
@@ -91,6 +92,7 @@ __all__ = [
     'PatientVitalRange', 'PatientEnvRange',
     'PatientVentPin', 'PatientVentPinState',
     'CalendarCoverage', 'CalendarCoverageCursor',
+    'ReportMailSettings', 'ReportSchedule',
     'UserMessage', 'UserMessageAcknowledgement', 'VentIngestedFile',
     'DMEShipment', 'DMEShipmentItem', 'DMEReceiptItem', 'DMEShipmentAlert', 'DMEShipmentDocument',
     'FeedStartOverride', 'ScheduleManagerProfile', 'ScheduleManagerFeed', 'ScheduleManagerAction', 'ScheduleManagerRecipient',

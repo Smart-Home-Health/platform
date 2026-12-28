@@ -56,7 +56,7 @@ from modules.mqtt_module import MQTTModule
 from modules.state_module import StateModule
 
 # Import route modules
-from routes import care_calendar, calendar_subscriptions
+from routes import care_calendar, calendar_subscriptions, report_builder, report_email
 from routes import schedule_reminders, schedule_manager, event_diaries, core, settings, vitals, medications, care_tasks, equipment, monitoring, mqtt, status, patients, nutrition, businesses, providers, auth, users, schedule, dashboard, symptoms, diagnoses, implants, dme_shipments, account, integrations, integration_imports, frigate as frigate_routes, readers, backup, analysis, reports, messages, system, security, environment, ha_auth, home_assistant as home_assistant_routes
 
 # Import legacy components
@@ -145,6 +145,8 @@ app.include_router(readers.router)
 app.include_router(backup.router)
 app.include_router(analysis.router)
 app.include_router(reports.router)
+app.include_router(report_email.router)
+app.include_router(report_builder.router)
 app.include_router(messages.router)
 app.include_router(system.router)
 app.include_router(security.router)  # HTTPS / certificate management (system admin)
@@ -381,6 +383,10 @@ async def startup_event():
     app.state.stop_calendar_coverage = asyncio.Event()
     app.state.calendar_coverage_task = asyncio.create_task(calendar_coverage_loop(app.state.stop_calendar_coverage))
 
+    from modules.report_delivery import report_delivery_loop
+    app.state.stop_report_delivery = asyncio.Event()
+    app.state.report_delivery_task = asyncio.create_task(report_delivery_loop(app.state.stop_report_delivery))
+
     logger.info("[main] Event-driven system startup complete")
 
 
@@ -415,6 +421,11 @@ async def nutrition_scheduled_updater():
 @app.on_event("shutdown")
 async def shutdown_event():
     logger.info("[main] Shutting down event-driven system")
+
+    delivery_task = getattr(app.state, "report_delivery_task", None)
+    if delivery_task is not None:
+        app.state.stop_report_delivery.set()
+        await delivery_task
     
     coverage_task = getattr(app.state, "calendar_coverage_task", None)
     if coverage_task is not None:

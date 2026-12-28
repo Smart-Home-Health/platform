@@ -85,6 +85,23 @@ describe('AdminV2Layout', () => {
     expect(getByText('page body')).toBeInTheDocument();
   });
 
+  it.each([
+    ['/care/configuration', 'Email', '/care/configuration/email'],
+    ['/care/reports', 'Report builder', '/care/reports/builder'],
+  ])('limits delivery tabs on %s to unlocked administrators', (path, label, href) => {
+    renderAt(path);
+    expect(screen.getByRole('link', { name: label })).toHaveAttribute('href', href);
+    cleanup();
+    mockReadAccess = false;
+    renderAt(path);
+    expect(screen.queryByRole('link', { name: label })).toBeNull();
+    cleanup();
+    mockReadAccess = true;
+    mockUser = { permissions: ['vitals.read'] };
+    renderAt(path);
+    expect(screen.queryByRole('link', { name: label })).toBeNull();
+  });
+
   it('keeps Schedule in the main navigation and removes its tab row', () => {
     const { container } = renderAt('/care/schedule');
     expect(screen.getByRole('link', { name: 'Schedule' })).toHaveAttribute('href', '/care/schedule');

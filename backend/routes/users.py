@@ -17,8 +17,9 @@
 User management routes for CRUD operations on users
 Separate from auth routes which handle login/session management
 """
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Body, Depends, File, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from typing import List, Optional
 import json
@@ -41,11 +42,15 @@ from crud.users import (
     assign_role_to_user, remove_role_from_user,
     get_all_permissions, get_permission_by_id, get_permission_by_name,
     create_permission, update_permission, delete_permission,
-    assign_permission_to_role, set_force_password_reset, create_audit_log
+    set_force_password_reset, create_audit_log
 )
-from dependencies import get_current_account_id, get_current_user, require_permission, require_system_admin
+from dependencies import (
+    account_user_or_404, authorized_role_changes, get_current_account_id, get_current_user,
+    require_permission, require_unlocked_admin, require_unlocked_user,
+)
 from models.users import User, Role, Permission, AuditLog
 from schemas.patient import Patient, PatientAccess, AccessLevel
+from utils.datetime_utils import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +122,16 @@ def list_roles(
 # ==================== Permission Endpoints ====================
 # NOTE: These must be defined BEFORE /{user_id} routes to avoid path conflicts
 
+def _require_local_grants(db: Session, actor: User, affected_roles) -> None:
+    """Role and permission definitions are global; edits affect everyone holding them."""
+    foreign_user = db.query(User.id).filter(
+        User.account_id.is_distinct_from(actor.account_id),
+        User.roles.any(affected_roles),
+    ).first()
+    if foreign_user:
+        raise HTTPException(403, 'Cannot change access in another account.')
+
+
 @router.get("/permissions")
 def list_permissions(
     category: Optional[str] = None,
@@ -170,10 +185,10 @@ def get_permission(
 @router.post("/permissions")
 def create_permission_endpoint(
     request: dict,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_unlocked_admin),
     db: Session = Depends(get_db)
 ):
-    """Create a new permission (requires authentication)"""
+    """Create a new permission (system administrators only)."""
     name = request.get("name")
     display_name = request.get("display_name")
     category = request.get("category")
@@ -209,10 +224,10 @@ def create_permission_endpoint(
 def update_permission_endpoint(
     permission_id: int,
     request: dict,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_unlocked_admin),
     db: Session = Depends(get_db)
 ):
-    """Update a permission (requires authentication)"""
+    """Update a permission (system administrators only)."""
     perm = get_permission_by_id(db, permission_id)
     if not perm:
         raise HTTPException(
@@ -220,6 +235,7 @@ def update_permission_endpoint(
             detail="Permission not found"
         )
     
+    _require_local_grants(db, current_user, Role.permissions.any(Permission.id == permission_id))
     # Check for duplicate name if changing
     new_name = request.get("name")
     if new_name and new_name != perm.name:
@@ -253,10 +269,10 @@ def update_permission_endpoint(
 @router.delete("/permissions/{permission_id}")
 def delete_permission_endpoint(
     permission_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_unlocked_admin),
     db: Session = Depends(get_db)
 ):
-    """Delete a permission (requires authentication)"""
+    """Delete a permission (system administrators only)."""
     perm = get_permission_by_id(db, permission_id)
     if not perm:
         raise HTTPException(
@@ -264,6 +280,7 @@ def delete_permission_endpoint(
             detail="Permission not found"
         )
     
+    _require_local_grants(db, current_user, Role.permissions.any(Permission.id == permission_id))
     # Delete the permission
     success = delete_permission(db, permission_id)
     if not success:
@@ -295,9 +312,11 @@ def get_user(
 def create_new_user(
     user_data: UserCreate,
     current_user: User = Depends(require_permission("users.create")),
+    _: User = Depends(require_unlocked_user),
     db: Session = Depends(get_db)
 ):
     """Create a new user - requires users.create permission"""
+    role_ids = authorized_role_changes(current_user, user_data.role_ids)
     # Check if username exists
     if get_user_by_username(db, user_data.username):
         raise HTTPException(
@@ -316,18 +335,15 @@ def create_new_user(
     try:
         user = create_user(
             db=db,
+            account_id=current_user.account_id,
             username=user_data.username,
             password=user_data.password,
             full_name=user_data.full_name,
             email=user_data.email,
             pin=user_data.pin,
             is_active=user_data.is_active if hasattr(user_data, 'is_active') else True,
-            role_ids=user_data.role_ids if hasattr(user_data, 'role_ids') else None
+            role_ids=role_ids,
         )
-        if current_user.account_id and not user.account_id:
-            user.account_id = current_user.account_id
-            db.commit()
-            db.refresh(user)
         return user
     except Exception as e:
         logger.error(f"Error creating user: {e}")
@@ -341,16 +357,13 @@ def create_new_user(
 def update_existing_user(
     user_id: int,
     user_data: UserUpdate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("users.update")),
+    _: User = Depends(require_unlocked_user),
     db: Session = Depends(get_db)
 ):
     """Update an existing user"""
-    user = get_user_by_id(db, user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found"
-        )
+    user = account_user_or_404(db, current_user, user_id)
+    role_ids = authorized_role_changes(current_user, user_data.role_ids, user)
     
     # Check email uniqueness if changing
     if user_data.email and user_data.email != user.email:
@@ -366,8 +379,9 @@ def update_existing_user(
             db, user_id,
             full_name=user_data.full_name,
             email=user_data.email,
+            clear_email='email' in user_data.model_fields_set and user_data.email is None,
             is_active=user_data.is_active,
-            role_ids=user_data.role_ids,
+            role_ids=role_ids,
         )
         if user_data.pin:
             update_user_pin(db, user_id, user_data.pin)
@@ -384,7 +398,7 @@ def update_existing_user(
 @router.post("/{user_id}/force-password-reset", response_model=UserResponse)
 def force_user_password_reset(
     user_id: int,
-    current_user: User = Depends(require_system_admin),
+    current_user: User = Depends(require_unlocked_admin),
     db: Session = Depends(get_db)
 ):
     """
@@ -393,12 +407,7 @@ def force_user_password_reset(
     Flag-only: the user keeps their current password and is forced to choose a new one
     (and may optionally set a PIN) the next time they sign in.
     """
-    user = get_user_by_id(db, user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found"
-        )
+    user = account_user_or_404(db, current_user, user_id)
 
     updated_user = set_force_password_reset(db, user_id, True)
 
@@ -417,7 +426,7 @@ def force_user_password_reset(
 def admin_reset_user_password(
     user_id: int,
     payload: AdminPasswordReset,
-    current_user: User = Depends(require_system_admin),
+    current_user: User = Depends(require_unlocked_admin),
     db: Session = Depends(get_db)
 ):
     """
@@ -427,12 +436,7 @@ def admin_reset_user_password(
     user's password. Set ``require_change`` to also force them to choose their
     own password the next time they sign in.
     """
-    user = get_user_by_id(db, user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found"
-        )
+    user = account_user_or_404(db, current_user, user_id)
 
     update_user_password(db, user_id, payload.new_password)
     if payload.require_change:
@@ -456,7 +460,8 @@ def admin_reset_user_password(
 @router.delete("/{user_id}")
 def delete_existing_user(
     user_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("users.delete")),
+    _: User = Depends(require_unlocked_user),
     db: Session = Depends(get_db)
 ):
     """Delete a user"""
@@ -467,12 +472,7 @@ def delete_existing_user(
             detail="Cannot delete your own account"
         )
     
-    user = get_user_by_id(db, user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found"
-        )
+    account_user_or_404(db, current_user, user_id)
     
     try:
         delete_user(db, user_id)
@@ -489,16 +489,11 @@ def delete_existing_user(
 def add_role_to_user(
     user_id: int,
     role_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_unlocked_admin),
     db: Session = Depends(get_db)
 ):
     """Add a role to a user"""
-    user = get_user_by_id(db, user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found"
-        )
+    account_user_or_404(db, current_user, user_id)
     
     try:
         assign_role_to_user(db, user_id, role_id)
@@ -515,16 +510,11 @@ def add_role_to_user(
 def remove_user_role(
     user_id: int,
     role_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_unlocked_admin),
     db: Session = Depends(get_db)
 ):
     """Remove a role from a user"""
-    user = get_user_by_id(db, user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found"
-        )
+    account_user_or_404(db, current_user, user_id)
     
     try:
         remove_role_from_user(db, user_id, role_id)
@@ -658,68 +648,72 @@ def get_user_activity(
 # ==================== Patient Assignment Endpoints ====================
 
 
+def _assigned_patient_ids(db: Session, account_id: int, user_id: int) -> List[int]:
+    """Current direct assignments, one entry per active profile in this account."""
+    grants = db.query(PatientAccess.patient_id).filter(
+        PatientAccess.user_id == user_id,
+        PatientAccess.is_active.is_(True),
+        or_(PatientAccess.expires_at.is_(None), PatientAccess.expires_at > utc_now().replace(tzinfo=None)),
+    )
+    profiles = db.query(Patient.id).filter_by(account_id=account_id, is_active=True)
+    return [p.id for p in profiles.filter(Patient.id.in_(grants)).order_by(Patient.id)]
+
+
 @router.get("/{user_id}/patients")
 def get_user_patients(
     user_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_unlocked_user),
     db: Session = Depends(get_db)
 ):
-    """Get patient IDs assigned to a user"""
-    grants = db.query(PatientAccess).filter(
-        PatientAccess.user_id == user_id,
-        PatientAccess.is_active == True,
-    ).all()
-    return {"patient_ids": [g.patient_id for g in grants]}
+    account_user_or_404(db, current_user, user_id)
+    return {"patient_ids": _assigned_patient_ids(db, current_user.account_id, user_id)}
 
 
 @router.put("/{user_id}/patients")
 def set_user_patients(
     user_id: int,
-    body: dict,
-    current_user: User = Depends(get_current_user),
+    patient_ids: List[int] = Body(..., embed=True),
+    current_user: User = Depends(require_unlocked_admin),
     db: Session = Depends(get_db)
 ):
     """
     Replace all patient assignments for a user.
     Expects: { "patient_ids": [1, 2, 3] }
     """
-    user = get_user_by_id(db, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+    account_user_or_404(db, current_user, user_id)
+    desired_ids = set(patient_ids)
+    profiles = db.query(Patient.id).filter_by(account_id=current_user.account_id, is_active=True)
+    if desired_ids and profiles.filter(Patient.id.in_(desired_ids)).count() != len(desired_ids):
+        raise HTTPException(404, 'Care profile not found.')
 
-    desired_ids = set(body.get("patient_ids", []))
-
-    # Current active grants for this user
-    existing = db.query(PatientAccess).filter(
+    # Only replace grants in this account, even if stale foreign grants exist.
+    existing = db.query(PatientAccess).join(Patient, Patient.id == PatientAccess.patient_id).filter(
         PatientAccess.user_id == user_id,
+        Patient.account_id == current_user.account_id,
     ).all()
-    existing_map = {g.patient_id: g for g in existing}
 
-    # Deactivate removed
-    for pid, grant in existing_map.items():
-        if pid not in desired_ids:
+    now = utc_now().replace(tzinfo=None)
+    retained_ids = set()
+    for grant in existing:
+        if grant.patient_id not in desired_ids:
+            # A single remaining grant still authorizes report delivery.
             db.delete(grant)
+        elif grant.is_active or (grant.expires_at is not None and grant.expires_at <= now):
+            # An echoed selection must not upgrade a viewer or renew an expired grant.
+            retained_ids.add(grant.patient_id)
 
-    # Add new
-    from datetime import datetime
-    for pid in desired_ids:
-        if pid in existing_map:
-            # Re-activate if it was inactive
-            grant = existing_map[pid]
-            if not grant.is_active:
-                grant.is_active = True
-        else:
-            db.add(PatientAccess(
-                patient_id=pid,
-                user_id=user_id,
-                access_level=AccessLevel.CAREGIVER,
-                is_active=True,
-                granted_by_user_id=current_user.id,
-                granted_at=datetime.utcnow(),
-            ))
+    for pid in desired_ids - retained_ids:
+        db.add(PatientAccess(
+            patient_id=pid,
+            user_id=user_id,
+            access_level=AccessLevel.CAREGIVER,
+            is_active=True,
+            granted_by_user_id=current_user.id,
+            granted_at=now,
+        ))
 
     db.commit()
-    return {"success": True, "patient_ids": list(desired_ids)}
+    return {"success": True, "patient_ids": _assigned_patient_ids(db, current_user.account_id, user_id)}
 
 
 # ==================== Role CRUD Endpoints ====================
@@ -727,7 +721,7 @@ def set_user_patients(
 @router.post("/roles")
 def create_new_role(
     role_data: dict,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_unlocked_admin),
     db: Session = Depends(get_db)
 ):
     """Create a new role"""
@@ -744,18 +738,8 @@ def create_new_role(
             name=role_data.get("name"),
             display_name=role_data.get("display_name"),
             description=role_data.get("description"),
-            is_system_role=False
+            permission_ids=role_data.get("permission_ids"),
         )
-        
-        # Assign permissions if provided
-        permission_ids = role_data.get("permission_ids", [])
-        for perm_id in permission_ids:
-            try:
-                assign_permission_to_role(db, role.id, perm_id)
-            except:
-                pass  # Skip invalid permissions
-        
-        db.refresh(role)
         
         return {
             "id": role.id,
@@ -810,7 +794,7 @@ def get_role(
 def update_role(
     role_id: int,
     role_data: dict,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_unlocked_admin),
     db: Session = Depends(get_db)
 ):
     """Update an existing role"""
@@ -821,6 +805,7 @@ def update_role(
             detail="Role not found"
         )
     
+    _require_local_grants(db, current_user, Role.id == role_id)
     try:
         # Update basic fields
         if "display_name" in role_data:
@@ -867,7 +852,7 @@ def update_role(
 @router.delete("/roles/{role_id}")
 def delete_role(
     role_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_unlocked_admin),
     db: Session = Depends(get_db)
 ):
     """Delete a role"""
@@ -878,6 +863,7 @@ def delete_role(
             detail="Role not found"
         )
     
+    _require_local_grants(db, current_user, Role.id == role_id)
     if role.is_system_role:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
