@@ -13,11 +13,13 @@
 #
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
+from secrets import token_urlsafe
+
 import pytest
 
 URL = '/api/report-email'
 SMTP = dict(host='mail.example.com', port=587, security='starttls',
-            sender='hub@example.com', username='family', password='example-only')
+            sender='hub@example.com', username='family', password=token_urlsafe(24))
 
 
 def test_smtp_is_account_scoped_and_write_only(admin_client, account, db_session):
