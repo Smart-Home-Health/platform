@@ -13,7 +13,7 @@
 #
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
-from sqlalchemy import Column, Integer, String, Float, Text, ForeignKey, Boolean, TIMESTAMP
+from sqlalchemy import Column, Integer, String, Float, Text, ForeignKey, Boolean, TIMESTAMP, FetchedValue
 from sqlalchemy.orm import relationship
 from schemas import Base
 
@@ -49,8 +49,15 @@ class MedicationSchedule(Base):
     # Timestamps
     created_at = Column(TIMESTAMP(timezone=True), nullable=False)
     updated_at = Column(TIMESTAMP(timezone=True), nullable=False)
+    cron_updated_at = Column(TIMESTAMP(timezone=True), server_onupdate=FetchedValue())
+
+    @property
+    def recurrence_since(self):
+        # Inserts and older imports have only the original last-edit bound.
+        return self.cron_updated_at or self.updated_at
     
     # Relationships
     medication = relationship('Medication', back_populates='schedules')
     patient = relationship('Patient', foreign_keys=[patient_id])
-    administration_logs = relationship('MedicationLog', back_populates='schedule')
+    # The delete trigger needs the original FK, even for already-loaded logs.
+    administration_logs = relationship('MedicationLog', back_populates='schedule', passive_deletes='all')

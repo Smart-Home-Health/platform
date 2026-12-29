@@ -103,6 +103,23 @@ describe('users pages on the vc chassis', () => {
     }));
   });
 
+  it('edit: explains report access and explicitly clears a saved email without changing grants', async () => {
+    const original = record.user;
+    try {
+      record.user = { ...original, email: 'caregiver@example.com' };
+      await act(async () => { render(<AdminV2UserEdit />); });
+      const address = screen.getByLabelText('Email');
+      expect(address).toHaveValue('caregiver@example.com');
+      expect(screen.queryByText(/PDF reports require access to the care profile/i)).toBeVisible();
+      fireEvent.change(address, { target: { value: '' } });
+      await act(async () => { fireEvent.submit(address.form); });
+      expect(fns.updateUser).toHaveBeenCalledWith('7', expect.objectContaining({ email: null }));
+      expect(fns.saveUserAccess).not.toHaveBeenCalled();
+    } finally {
+      record.user = original;
+    }
+  });
+
   it('access: grant rows toggle via aria-pressed, empty states use cfg-empty', async () => {
     await act(async () => { render(<AdminV2UserAccess />); });
     noShadcn();

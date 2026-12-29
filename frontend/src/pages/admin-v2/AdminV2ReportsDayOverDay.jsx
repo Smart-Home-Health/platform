@@ -40,6 +40,7 @@ import BottomSheet from '../capture/components/BottomSheet';
 import { useChartColors } from '../../hooks/useChartColors';
 import { useThemeTokens } from '../../hooks/useThemeTokens';
 import { hexAlpha } from '../../utils/themeTokens';
+import { useReportRequest } from './reports/useReportRequest';
 import {
   MAX_DAYS, VITAL_TYPES, AGGREGATIONS, SOURCE_LABELS, seriesColor,
   alarmsFor, formatDayLabel, formatHourLabel, hourWindowLabel,
@@ -96,10 +97,7 @@ const AdminV2ReportsDayOverDay = ({ patientId }) => {
   const [startHour, setStartHour] = useState(0);
   const [endHour, setEndHour] = useState(23);
 
-  const [reportData, setReportData] = useState(null);
   const [settings, setSettings] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
 
   const [sheet, setSheet] = useState(null); // 'days' | 'filters' | null
   const [view, setView] = useState('chart'); // 'chart' | 'data'
@@ -115,10 +113,16 @@ const AdminV2ReportsDayOverDay = ({ patientId }) => {
   const rootRef = useRef(null);
   const chartRef = useRef(null);
   const chartInstance = useRef(null);
-  const fetchTimer = useRef(null);
   const chrome = useChartColors();
 
   const selectedDates = useMemo(() => selection.map(s => s.date).sort(), [selection]);
+  // Hours filter the returned buckets locally; only these controls change the request.
+  const { data: reportData, loading, error } = useReportRequest('day-over-day', selectedDates.length ? {
+    patient_id: patientId,
+    vital_type: vitalType,
+    dates: selectedDates.join(','),
+    aggregation,
+  } : null, 300);
   const colorByDate = useMemo(
     () => Object.fromEntries(selection.map(s => [s.date, s.color])),
     [selection],
@@ -183,37 +187,6 @@ const AdminV2ReportsDayOverDay = ({ patientId }) => {
       .catch(() => {});
     return () => { live = false; };
   }, []);
-
-  useEffect(() => {
-    if (fetchTimer.current) clearTimeout(fetchTimer.current);
-    if (selectedDates.length === 0) { setReportData(null); return; }
-
-    fetchTimer.current = setTimeout(async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const params = new URLSearchParams({
-          patient_id: patientId,
-          vital_type: vitalType,
-          dates: selectedDates.join(','),
-          aggregation,
-        });
-        const res = await apiFetch(`${config.apiUrl}/api/reports/day-over-day?${params}`);
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.detail || `Server error ${res.status}`);
-        }
-        setReportData(await res.json());
-      } catch (e) {
-        setError(e.message);
-        setReportData(null);
-      } finally {
-        setLoading(false);
-      }
-    }, 300);
-
-    return () => { if (fetchTimer.current) clearTimeout(fetchTimer.current); };
-  }, [selectedDates, vitalType, patientId, aggregation]);
 
   // ---- chart ----
   useEffect(() => {
@@ -447,11 +420,13 @@ const AdminV2ReportsDayOverDay = ({ patientId }) => {
         </button>
       </div>
 
-      {error && <div className="rpt-error">{error}</div>}
-
-      {selectedDates.length === 0 ? (
+      {patientId == null ? (
+        <div className="rpt-empty">Whose reports would you like to see?</div>
+      ) : selectedDates.length === 0 ? (
         <div className="rpt-empty">Add a day to compare</div>
-      ) : loading && !reportData ? (
+      ) : error ? (
+        <div className="rpt-error">{error}</div>
+      ) : loading ? (
         <div className="rpt-empty">Loading…</div>
       ) : !rows.some(r => r.points.length) ? (
         <div className="rpt-empty">No {vital.label} recorded on the selected days</div>

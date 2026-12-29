@@ -283,7 +283,7 @@ def get_scheduled_care_tasks_for_date(db: Session, target_date=None, patient_id=
                 # UTC-aware start-of-day so the times it yields are UTC-aware
                 # — required because callers compare them against utc_now().
                 start_of_day = datetime.combine(target_date, datetime.min.time(), tzinfo=timezone.utc)
-                cron = croniter(schedule.cron_expression, start_of_day - timedelta(minutes=1))
+                cron = croniter(schedule.cron_expression, start_of_day - timedelta(microseconds=1))
 
                 category = schedule.care_task.category
                 category_name = category.name if category else None
@@ -322,11 +322,12 @@ def get_scheduled_care_tasks_for_date(db: Session, target_date=None, patient_id=
 
 def care_task_occurrence_log(db: Session, occurrence):
     """Look up the selected patient's exact cron firing using the stored UTC clock."""
-    minute = make_utc(occurrence['scheduled_time']).replace(tzinfo=None, second=0, microsecond=0)
+    firing = make_utc(occurrence['scheduled_time']).replace(tzinfo=None, microsecond=0)
     query = db.query(CareTaskLog).filter(
         CareTaskLog.schedule_id == occurrence['schedule_id'],
-        CareTaskLog.scheduled_time >= minute,
-        CareTaskLog.scheduled_time < minute + timedelta(minutes=1),
+        CareTaskLog.care_task_id == occurrence['care_task_id'],
+        CareTaskLog.scheduled_time >= firing,
+        CareTaskLog.scheduled_time < firing + timedelta(seconds=1),
     )
     if occurrence['patient_id'] is not None:
         query = query.filter(CareTaskLog.patient_id == occurrence['patient_id'])
@@ -886,13 +887,14 @@ def get_scheduled_care_tasks(db: Session, target_date, patient_id: int, tz_offse
             CareTaskLog.schedule_id.isnot(None),
             CareTaskLog.scheduled_time >= local_start_utc.replace(tzinfo=None),
             CareTaskLog.scheduled_time < local_end_utc.replace(tzinfo=None),
-        ).all()
+        ).order_by(CareTaskLog.id).all()
 
-        # Normalize returned timestamps before matching the full UTC minute.
+        # A legacy log may reference the right schedule but the wrong task.
+        # Only credit that task at the exact UTC firing, including seconds.
         log_lookup = {}
         for log in task_logs:
             if log.scheduled_time:
-                key = (log.schedule_id, make_utc(log.scheduled_time).replace(second=0, microsecond=0))
+                key = (log.schedule_id, log.care_task_id, make_utc(log.scheduled_time).replace(microsecond=0))
                 log_lookup[key] = log
 
         scheduled_tasks = []
@@ -913,7 +915,7 @@ def get_scheduled_care_tasks(db: Session, target_date, patient_id: int, tz_offse
                     if next_time_utc < local_start_utc:
                         continue
 
-                    key = (schedule.id, next_time_utc.replace(second=0, microsecond=0))
+                    key = (schedule.id, schedule.care_task_id, next_time_utc)
                     log = log_lookup.get(key)
 
                     scheduled_tasks.append({
@@ -951,8 +953,12 @@ def get_scheduled_care_tasks(db: Session, target_date, patient_id: int, tz_offse
         # the schedule shows a unified picture. is_prn=True lets the frontend
         # render them as an info row (no mark-complete / skip controls) and keeps
         # them out of the scheduled-adherence ratio.
-        prn_logs = db.query(CareTaskLog).filter(
+        # Legacy logs can reference a task belonging to a different profile.
+        # Keep inactive history, but apply the same ownership rules as schedules.
+        prn_logs = db.query(CareTaskLog).join(CareTaskLog.care_task).filter(
             CareTaskLog.patient_id == patient_id,
+            patient_account_scope(db, CareTask, patient_id),
+            (CareTask.patient_id == patient_id) | CareTask.patient_id.is_(None),
             CareTaskLog.schedule_id.is_(None),
             CareTaskLog.completed_at >= local_start_utc,
             CareTaskLog.completed_at < local_end_utc,

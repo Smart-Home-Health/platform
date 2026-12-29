@@ -14,17 +14,19 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 import logging
+from collections import Counter
 from datetime import datetime, date, time, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query, HTTPException
+from fastapi import APIRouter, Depends, Query, HTTPException, Response
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from zoneinfo import ZoneInfo
 
 from db import get_db
-from dependencies import require_read_access
+from dependencies import require_unlocked_user, schedule_profile_level
+from crud.medication_occurrences import medication_report_history
 from crud.scheduling import get_scheduled_medications, get_scheduled_care_tasks
 from utils.datetime_utils import resolve_tz_for_patient, make_utc
 
@@ -41,7 +43,15 @@ def _pg_tz(db: Session, patient_id: int) -> str:
 
 logger = logging.getLogger("app")
 
-router = APIRouter(prefix="/api/reports", tags=["reports"])
+
+def _require_report_profile(patient_id: int, response: Response, db: Session = Depends(get_db),
+                            user=Depends(require_unlocked_user)):
+    """Read-only grants are sufficient, but never cross the signed-in account."""
+    schedule_profile_level(db, user, patient_id)
+    response.headers['Cache-Control'] = 'no-store'
+
+
+router = APIRouter(prefix="/api/reports", tags=["reports"], dependencies=[Depends(_require_report_profile)])
 
 VITAL_UNITS = {
     "spo2": "%",
@@ -393,7 +403,6 @@ async def day_over_day(
     dates: str = Query(..., description="Comma-separated YYYY-MM-DD (max 7)"),
     aggregation: str = Query("hour", description="Aggregation: hour, 15min, 5min, none"),
     db: Session = Depends(get_db),
-    _: bool = Depends(require_read_access),
 ):
     if vital_type not in ALLOWED_VITAL_TYPES:
         raise HTTPException(status_code=400, detail=f"Invalid vital_type: {vital_type}")
@@ -474,12 +483,7 @@ def _overnight_bounds(d: date, start_hour: int, end_hour: int, tz_name: str):
     tz = ZoneInfo(tz_name)
     local_start = datetime.combine(d, time(start_hour), tzinfo=tz)
     local_end = datetime.combine(d + timedelta(days=1), time(end_hour), tzinfo=tz)
-    return (
-        local_start.astimezone(timezone.utc).replace(tzinfo=None),
-        local_end.astimezone(timezone.utc).replace(tzinfo=None),
-        local_start,
-        local_end,
-    )
+    return local_start, local_end
 
 
 @router.get("/overnight")
@@ -489,7 +493,6 @@ async def overnight_summary(
     start_hour: int = Query(20, description="Start hour (local, 0-23)"),
     end_hour: int = Query(8, description="End hour next day (local, 0-23)"),
     db: Session = Depends(get_db),
-    _: bool = Depends(require_read_access),
 ):
     try:
         d = datetime.strptime(report_date, "%Y-%m-%d").date()
@@ -499,7 +502,11 @@ async def overnight_summary(
     if start_hour < 0 or start_hour > 23 or end_hour < 0 or end_hour > 23:
         raise HTTPException(status_code=400, detail="Hours must be 0-23")
 
-    utc_start, utc_end, local_start, local_end = _overnight_bounds(d, start_hour, end_hour, _pg_tz(db, patient_id))
+    bounds = _overnight_bounds(d, start_hour, end_hour, _pg_tz(db, patient_id))
+    return window_summary(db, patient_id, *bounds)
+
+
+def _pulse_summary(db, patient_id, utc_start, utc_end):
 
     # --- Vitals summary (pulse ox) ---
     vitals_rows = db.execute(text("""
@@ -566,7 +573,10 @@ async def overnight_summary(
             },
         }
 
-    # --- Vitals time series for chart ---
+    return vitals_summary
+
+
+def _pulse_chart(db, patient_id, utc_start, utc_end):
     chart_rows = db.execute(text("""
         SELECT
             EXTRACT(EPOCH FROM timestamp)::bigint AS ts,
@@ -587,14 +597,18 @@ async def overnight_summary(
             vitals_chart.append({"ts": r.ts, "spo2": int(r.spo2), "hr": int(r.bpm)})
             last_ts = r.ts
 
-    # --- Monitoring alerts ---
+    return vitals_chart
+
+
+def _alert_summary(db, patient_id, utc_start, utc_end):
     alert_rows = db.execute(text("""
         SELECT id, start_time, end_time,
                spo2_min, spo2_max, bpm_min, bpm_max,
                spo2_alarm_triggered, hr_alarm_triggered,
-               oxygen_used, oxygen_highest, acknowledged, end_source
+               oxygen_used, oxygen_highest, oxygen_unit, acknowledged, end_source
         FROM monitoring_alerts
         WHERE patient_id = :pid
+          AND (account_id IS NULL OR account_id = (SELECT account_id FROM patients WHERE id = :pid))
           AND start_time >= :start AND start_time < :end
         ORDER BY start_time
     """), {"pid": patient_id, "start": utc_start, "end": utc_end}).all()
@@ -607,9 +621,6 @@ async def overnight_summary(
     oxygen_highest_flow = 0
 
     for a in alert_rows:
-        # start_time/end_time are timestamptz, so the driver hands back aware
-        # datetimes while the window bounds are naive UTC. Normalise before
-        # any arithmetic — subtracting the two kinds raises.
         start_t = make_utc(a.start_time)
         end_t = make_utc(a.end_time) if a.end_time else None
 
@@ -648,124 +659,76 @@ async def overnight_summary(
             "spo2_alarm": bool(a.spo2_alarm_triggered),
             "hr_alarm": bool(a.hr_alarm_triggered),
             "oxygen_used": bool(a.oxygen_used),
-            "oxygen_highest": float(a.oxygen_highest) if a.oxygen_highest else None,
+            "oxygen_highest": float(a.oxygen_highest) if a.oxygen_highest is not None else None,
+            "oxygen_unit": a.oxygen_unit,
             "acknowledged": bool(a.acknowledged),
         })
 
-    # --- Care checklist (meds + tasks in overnight window) ---
-    # Schedule helpers bucket by the patient's account timezone.
-    tz = resolve_tz_for_patient(db, patient_id)
+    return {
+        'total': len(alert_items),
+        'total_duration_minutes': round(total_alert_minutes, 1),
+        'longest_duration_minutes': round(longest_alert_minutes, 1),
+        'unclosed': sum(1 for i in alert_items if i['unclosed']),
+        'inferred': sum(1 for i in alert_items if i['end_inferred']),
+        'items': alert_items,
+    }, {
+        'episodes': oxygen_episodes,
+        'total_minutes': round(oxygen_total_minutes, 1),
+        'highest_flow': oxygen_highest_flow,
+    }
 
-    # Get schedules for both days that the overnight window spans
-    meds_day1 = get_scheduled_medications(db, d, patient_id, tz=tz)
-    meds_day2 = get_scheduled_medications(db, d + timedelta(days=1), patient_id, tz=tz)
-    all_meds = meds_day1 + meds_day2
 
-    tasks_day1 = get_scheduled_care_tasks(db, d, patient_id, tz=tz)
-    tasks_day2 = get_scheduled_care_tasks(db, d + timedelta(days=1), patient_id, tz=tz)
-    all_tasks = tasks_day1 + tasks_day2
+def _care_checklists(db, patient_id, local_start, local_end, sections):
+    tz = local_start.tzinfo
+    all_meds, all_tasks = [], []
+    day = local_start.date()
+    while datetime.combine(day, time.min, tzinfo=tz) < local_end:
+        if sections is None or 'medications' in sections:
+            all_meds.extend(get_scheduled_medications(db, day, patient_id, tz=tz, strict=sections is not None))
+        if sections is None or 'care_tasks' in sections:
+            all_tasks.extend(get_scheduled_care_tasks(db, day, patient_id, tz=tz, strict=sections is not None))
+        day += timedelta(days=1)
 
     local_start_aware = local_start.astimezone(timezone.utc)
     local_end_aware = local_end.astimezone(timezone.utc)
+    # Unlike vitals and alerts, both scheduled_time columns store naive UTC.
+    utc_start = local_start_aware.replace(tzinfo=None)
+    utc_end = local_end_aware.replace(tzinfo=None)
 
-    # Look up skipped med logs (dose_amount = 0) in the window so we can
-    # distinguish "skipped" from "given on time". get_scheduled_medications
-    # only flags `completed` from log presence, not from log dose.
-    skipped_med_rows = db.execute(text("""
-        SELECT schedule_id, scheduled_time
-        FROM medication_log
-        WHERE patient_id = :pid
-          AND dose_amount = 0
-          AND scheduled_time IS NOT NULL
-          AND scheduled_time >= :start AND scheduled_time < :end
-    """), {"pid": patient_id, "start": utc_start, "end": utc_end}).all()
-    skipped_meds_keys = {
-        (r.schedule_id, r.scheduled_time.strftime('%H:%M'))
-        for r in skipped_med_rows if r.scheduled_time
-    }
+    all_med_log_rows = (medication_report_history(db, patient_id, local_start_aware, local_end_aware)
+                        if sections is None or 'medications' in sections else ())
 
-    # Look up skipped care task logs (status='skipped') the same way.
-    skipped_task_rows = db.execute(text("""
-        SELECT schedule_id, scheduled_time
-        FROM care_task_log
-        WHERE patient_id = :pid
-          AND status = 'skipped'
-          AND scheduled_time IS NOT NULL
-          AND scheduled_time >= :start AND scheduled_time < :end
-    """), {"pid": patient_id, "start": utc_start, "end": utc_end}).all()
-    skipped_tasks_keys = {
-        (r.schedule_id, r.scheduled_time.strftime('%H:%M'))
-        for r in skipped_task_rows if r.scheduled_time
-    }
-
-    # ALL scheduled med/task logs in the window — including from meds/tasks
-    # that have since been deactivated. The active-schedule expansion above
-    # only knows about currently-active records, so without these rows a
-    # historical "given" or "skipped" event would be invisible the moment
-    # the underlying medication is marked inactive.
-    all_med_log_rows = db.execute(text("""
-        SELECT ml.schedule_id, ml.scheduled_time, ml.administered_at,
-               ml.dose_amount, m.name AS med_name
-        FROM medication_log ml
-        JOIN medication m ON m.id = ml.medication_id
-        WHERE ml.patient_id = :pid
-          AND ml.scheduled_time IS NOT NULL
-          AND ml.scheduled_time >= :start AND ml.scheduled_time < :end
-    """), {"pid": patient_id, "start": utc_start, "end": utc_end}).all()
-
+    # The day view places unlinked logs at completion time. In a report only
+    # a true ad hoc log belongs there: deleting a schedule keeps its due time.
     all_task_log_rows = db.execute(text("""
-        SELECT ctl.schedule_id, ctl.scheduled_time, ctl.completed_at,
-               ctl.status, ct.name AS task_name
+        SELECT ctl.id AS log_id, ctl.schedule_id, ctl.scheduled_time, ctl.completed_at,
+               ctl.status, ct.name AS task_name, ctl.detached_schedule->>'key' AS detached_key
         FROM care_task_log ctl
         JOIN care_task ct ON ct.id = ctl.care_task_id
-        WHERE ctl.patient_id = :pid
-          AND ctl.scheduled_time IS NOT NULL
-          AND ctl.scheduled_time >= :start AND ctl.scheduled_time < :end
-    """), {"pid": patient_id, "start": utc_start, "end": utc_end}).all()
+        LEFT JOIN care_task_schedule cts ON cts.id = ctl.schedule_id
+        WHERE ctl.patient_id = :pid AND ctl.voided_at IS NULL
+          AND (ct.patient_id IS NULL OR ct.patient_id = :pid)
+          AND (ct.account_id IS NULL OR ct.account_id = (SELECT account_id FROM patients WHERE id = :pid))
+          AND ((ctl.schedule_id IS NULL AND (ctl.detached_schedule IS NULL
+               OR ctl.detached_schedule->>'matched' = 'true')) OR (cts.care_task_id = ctl.care_task_id
+               AND (cts.patient_id IS NULL OR cts.patient_id = :pid)))
+          AND ((ctl.scheduled_time >= :start AND ctl.scheduled_time < :end)
+               OR (ctl.schedule_id IS NULL AND ctl.detached_schedule IS NULL AND ctl.scheduled_time IS NULL
+                   AND ctl.completed_at >= :actual_start AND ctl.completed_at < :actual_end))
+        ORDER BY ctl.id
+    """), {"pid": patient_id, "start": utc_start, "end": utc_end,
+           "actual_start": local_start_aware, "actual_end": local_end_aware}).all()
 
-    def _in_window(item):
-        st = item.get("scheduled_time")
-        if st is None:
-            return False
-        if isinstance(st, str):
-            st = datetime.fromisoformat(st)
-        if st.tzinfo is None:
-            st = st.replace(tzinfo=timezone.utc)
-        return local_start_aware <= st < local_end_aware
+    def _occurrence_key(schedule_id, scheduled_time, log_id):
+        # Use log identity for ad hoc entries and older deletions without a
+        # saved schedule key. Distinct records can legitimately share a minute.
+        if schedule_id is None:
+            return (None, log_id)
+        # Cron can fire more than once per minute. Medication history has
+        # already resolved the precision of any legacy due time.
+        return (schedule_id, make_utc(scheduled_time).replace(microsecond=0))
 
-    def _skip_key(item):
-        st = item.get("scheduled_time")
-        if st is None:
-            return None
-        if isinstance(st, str):
-            st = datetime.fromisoformat(st)
-        if st.tzinfo is None:
-            st = st.replace(tzinfo=timezone.utc)
-        return (item.get("schedule_id"), st.astimezone(timezone.utc).strftime('%H:%M'))
-
-    def _med_status(item):
-        if _skip_key(item) in skipped_meds_keys:
-            return "skipped"
-        if item.get("completed"):
-            st = item["scheduled_time"]
-            ca = item.get("completed_at")
-            if st and ca:
-                if isinstance(st, str):
-                    st = datetime.fromisoformat(st)
-                if isinstance(ca, str):
-                    ca = datetime.fromisoformat(ca)
-                if st.tzinfo is None:
-                    st = st.replace(tzinfo=timezone.utc)
-                if ca.tzinfo is None:
-                    ca = ca.replace(tzinfo=timezone.utc)
-                diff = (ca - st).total_seconds() / 60
-                if abs(diff) <= 15:
-                    return "on_time"
-                return "late"
-            return "on_time"
-        return "missed"
-
-    def _fmt_time(dt):
+    def _fmt_time(dt, *, scheduled=False):
         if dt is None:
             return None
         if isinstance(dt, str):
@@ -773,12 +736,9 @@ async def overnight_summary(
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
         local = dt.astimezone(tz)
-        return local.strftime("%-I:%M %p")
-
-    def _to_utc_aware(dt):
-        if dt is None:
-            return None
-        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        prefix = "%b %-d, " if sections is not None else ""
+        clock = "%-I:%M:%S %p" if scheduled and local.second else "%-I:%M %p"
+        return local.strftime(prefix + clock)
 
     def _log_med_status(scheduled_dt, administered_dt, dose_amount):
         if dose_amount == 0:
@@ -788,113 +748,105 @@ async def overnight_summary(
             return "on_time" if abs(diff) <= 15 else "late"
         return "on_time"
 
-    # First pass: items from currently-active schedules (gives us missed entries).
-    # Track UTC HH:MM-keyed coverage so the second pass can append inactive-med
-    # logs without double-counting.
-    seen_meds_utc = set()
-    internal_meds = []
-    for m in all_meds:
-        if not _in_window(m) or m.get("is_prn"):
-            continue
-        sk = _skip_key(m)
-        if sk in seen_meds_utc:
-            continue
-        seen_meds_utc.add(sk)
-        st = _to_utc_aware(m.get("scheduled_time")
-            if not isinstance(m.get("scheduled_time"), str)
-            else datetime.fromisoformat(m["scheduled_time"]))
-        internal_meds.append((st, {
-            "name": m.get("medication_name", ""),
-            "scheduled_time": _fmt_time(m.get("scheduled_time")),
-            "status": _med_status(m),
-            "administered_at": _fmt_time(m.get("completed_at")),
-        }))
+    def _scheduled(rows, name_field, time_field):
+        # The board selects one actionable record. Use it only for expected
+        # firings and coverage; the scoped logs below determine every outcome.
+        items = {}
+        for row in rows:
+            if row.get("is_prn") or row.get("scheduled_time") is None:
+                continue
+            due = row["scheduled_time"]
+            due = make_utc(datetime.fromisoformat(due) if isinstance(due, str) else due)
+            if local_start_aware <= due < local_end_aware:
+                key = _occurrence_key(row["schedule_id"], due, row.get("log_id"))
+                items[key] = (due, {
+                    "name": row[name_field], "scheduled_time": _fmt_time(due, scheduled=True),
+                    "status": "covered" if row.get("status") == "covered" else "missed",
+                    time_field: None,
+                })
+        return items
 
-    # Second pass: append logs whose schedule isn't covered above — these are
-    # administrations of meds that are now inactive (or whose schedule has
-    # since been deleted). We can show "given" or "skipped" reliably from the
-    # log, but not "missed" because we don't track which days an inactive med
-    # was previously scheduled.
-    for r in all_med_log_rows:
-        if r.scheduled_time is None:
-            continue
-        key = (r.schedule_id, r.scheduled_time.strftime('%H:%M'))
-        if key in seen_meds_utc:
-            continue
-        seen_meds_utc.add(key)
-        sched_aware = _to_utc_aware(r.scheduled_time)
-        admin_aware = _to_utc_aware(r.administered_at)
-        status = _log_med_status(sched_aware, admin_aware, r.dose_amount)
-        internal_meds.append((sched_aware, {
-            "name": r.med_name,
-            "scheduled_time": _fmt_time(sched_aware),
-            "status": status,
-            "administered_at": _fmt_time(admin_aware),
-        }))
+    def _record(items, key, due, name, status, time_field, actual):
+        # Both queries return logs in source ID order. For agreeing entries,
+        # display the last recorded time. A skip and a completion cannot be
+        # reconciled by picking a winner, even if more entries follow.
+        if key in items:
+            previous = items[key][1]["status"]
+            if previous == "needs_review" or (
+                previous not in ("missed", "covered") and (previous == "skipped") != (status == "skipped")
+            ):
+                status, actual = "needs_review", None
+        items[key] = (due, {
+            "name": name, "scheduled_time": _fmt_time(due, scheduled=True), "status": status,
+            time_field: _fmt_time(actual),
+        })
 
-    internal_meds.sort(key=lambda x: (x[0] or datetime.max.replace(tzinfo=timezone.utc)))
-    med_checklist = [item for (_, item) in internal_meds]
+    internal_meds = _scheduled(all_meds, "medication_name", "administered_at")
+    for due, group, name in all_med_log_rows:
+        # A detached group already represents one former slot. Do not merge
+        # different schedules for the same drug just because their times agree.
+        key = _occurrence_key(group[0].schedule_id, due, group[0].id)
+        for log in group:
+            actual = make_utc(log.administered_at)
+            status = _log_med_status(due, actual, log.dose_amount)
+            _record(internal_meds, key, due, name, status, "administered_at", actual)
 
-    # Same pattern for care tasks.
-    seen_tasks_utc = set()
-    internal_tasks = []
-    for t in all_tasks:
-        if not _in_window(t):
-            continue
-        sk = _skip_key(t)
-        if sk in seen_tasks_utc:
-            continue
-        seen_tasks_utc.add(sk)
-        if sk in skipped_tasks_keys:
-            status = "skipped"
-        elif t.get("completed"):
-            status = "completed"
-        else:
-            status = "missed"
-        st_raw = t.get("scheduled_time")
-        st = _to_utc_aware(datetime.fromisoformat(st_raw) if isinstance(st_raw, str) else st_raw)
-        internal_tasks.append((st, {
-            "name": t.get("care_task_name", ""),
-            "scheduled_time": _fmt_time(t.get("scheduled_time")),
-            "status": status,
-            "completed_at": _fmt_time(t.get("completed_at")),
-        }))
-
+    internal_tasks = _scheduled(all_tasks, "care_task_name", "completed_at")
     for r in all_task_log_rows:
-        if r.scheduled_time is None:
-            continue
-        key = (r.schedule_id, r.scheduled_time.strftime('%H:%M'))
-        if key in seen_tasks_utc:
-            continue
-        seen_tasks_utc.add(key)
-        sched_aware = _to_utc_aware(r.scheduled_time)
-        completed_aware = _to_utc_aware(r.completed_at)
-        if r.status == "skipped":
-            status = "skipped"
-        elif r.status in ("completed", "partial"):
-            status = "completed"
-        else:
-            status = "completed"
-        internal_tasks.append((sched_aware, {
-            "name": r.task_name,
-            "scheduled_time": _fmt_time(sched_aware),
-            "status": status,
-            "completed_at": _fmt_time(completed_aware),
-        }))
+        key = _occurrence_key(r.schedule_id if r.schedule_id is not None else r.detached_key,
+                              r.scheduled_time, r.log_id)
+        due = make_utc(r.scheduled_time or r.completed_at)
+        status = "skipped" if r.status == "skipped" else "completed"
+        _record(internal_tasks, key, due, r.task_name, status, "completed_at", r.completed_at)
 
-    internal_tasks.sort(key=lambda x: (x[0] or datetime.max.replace(tzinfo=timezone.utc)))
-    task_checklist = [item for (_, item) in internal_tasks]
+    med_checklist = [item for _, item in sorted(internal_meds.values(), key=lambda pair: pair[0])]
+    task_checklist = [item for _, item in sorted(internal_tasks.values(), key=lambda pair: pair[0])]
 
-    # --- Symptoms ---
+    return (med_checklist if sections is None or 'medications' in sections else [],
+            task_checklist if sections is None or 'care_tasks' in sections else [])
+
+
+def _care_compliance(med_checklist, task_checklist):
+    """Count checklist outcomes consistently for Overnight, PDF and Weekly."""
+    meds = Counter(item["status"] for item in med_checklist)
+    tasks = Counter(item["status"] for item in task_checklist)
+    administered = meds["on_time"] + meds["late"]
+    done = administered + tasks["completed"]
+    # Skips and conflicts each count once in scheduled totals, coverage does
+    # not. Only confirmed completions and missed occurrences are graded.
+    eligible = done + meds["missed"] + tasks["missed"]
+    return {
+        "medications": {
+            "total_scheduled": len(med_checklist),
+            "administered": administered,
+            "on_time": meds["on_time"],
+            "late": meds["late"],
+            "skipped": meds["skipped"],
+            "missed": meds["missed"],
+            **({"needs_review": meds["needs_review"]} if meds["needs_review"] else {}),
+        },
+        "care_tasks": {
+            "total_scheduled": len(task_checklist) - tasks["covered"],
+            "completed": tasks["completed"],
+            "skipped": tasks["skipped"],
+            "missed": tasks["missed"],
+            **({"needs_review": tasks["needs_review"]} if tasks["needs_review"] else {}),
+        },
+        "overall_pct": round(done / eligible * 100, 1) if eligible else None,
+    }
+
+
+def _symptoms(db, patient_id, utc_start, utc_end):
     symptom_rows = db.execute(text("""
         SELECT symptom_type, severity, timestamp, description
         FROM symptoms
         WHERE patient_id = :pid
+          AND (account_id IS NULL OR account_id = (SELECT account_id FROM patients WHERE id = :pid))
           AND timestamp >= :start AND timestamp < :end
         ORDER BY timestamp
     """), {"pid": patient_id, "start": utc_start, "end": utc_end}).all()
 
-    symptoms = [
+    return [
         {
             "symptom_type": s.symptom_type,
             "severity": s.severity,
@@ -904,56 +856,39 @@ async def overnight_summary(
         for s in symptom_rows
     ]
 
-    # --- Compliance calc ---
-    # Skipped items aren't a compliance failure (intentional) but also aren't
-    # a compliance success. Drop them from the denominator entirely so a
-    # legitimately-skipped dose doesn't drag the percentage down.
-    def _counts_against_compliance(status):
-        return status != "skipped"
 
-    def _counts_as_done(status):
-        return status not in ("missed", "skipped")
-
-    total_items = sum(1 for m in med_checklist if _counts_against_compliance(m["status"])) + \
-                  sum(1 for t in task_checklist if _counts_against_compliance(t["status"]))
-    completed_items = sum(1 for m in med_checklist if _counts_as_done(m["status"])) + \
-                      sum(1 for t in task_checklist if _counts_as_done(t["status"]))
-    compliance_pct = round(completed_items / total_items * 100, 1) if total_items > 0 else None
+def window_summary(db, patient_id, local_start, local_end, sections=None):
+    """Shared Overnight definitions. PDFs use bounded series instead of raw chart rows."""
+    args = db, patient_id, make_utc(local_start), make_utc(local_end)
+    full = sections is None
+    vitals_summary = {}
+    if full or sections.intersection({'alerts', 'spo2', 'heart_rate'}):
+        vitals_summary = _pulse_summary(*args)
+    alerts, oxygen = {}, {}
+    if full or sections.intersection({'alerts', 'oxygen'}):
+        alerts, oxygen = _alert_summary(*args)
+    med_checklist, task_checklist = [], []
+    if full or sections.intersection({'medications', 'care_tasks'}):
+        med_checklist, task_checklist = _care_checklists(db, patient_id, local_start, local_end, sections)
 
     return {
-        "date": report_date,
+        "date": local_start.date().isoformat(),
         "window": {
             "start": local_start.strftime("%Y-%m-%dT%H:%M"),
             "end": local_end.strftime("%Y-%m-%dT%H:%M"),
-            "start_hour": start_hour,
-            "end_hour": end_hour,
+            "start_hour": local_start.hour,
+            "end_hour": local_end.hour,
         },
         "vitals_summary": vitals_summary,
-        "vitals_chart": vitals_chart,
-        "alerts": {
-            "total": len(alert_items),
-            "total_duration_minutes": round(total_alert_minutes, 1),
-            "longest_duration_minutes": round(longest_alert_minutes, 1),
-            # How many of those episodes have no end_time, and so contribute
-            # nothing to the durations above. Lets the UI say the totals cover
-            # only part of the night instead of silently under-reporting.
-            "unclosed": sum(1 for i in alert_items if i["unclosed"]),
-            # Of the episodes above, how many have an end we worked out after
-            # the fact. They do count toward the times, unlike unclosed ones.
-            "inferred": sum(1 for i in alert_items if i["end_inferred"]),
-            "items": alert_items,
-        },
-        "oxygen": {
-            "episodes": oxygen_episodes,
-            "total_minutes": round(oxygen_total_minutes, 1),
-            "highest_flow": oxygen_highest_flow,
-        },
+        "vitals_chart": _pulse_chart(*args) if full else [],
+        "alerts": alerts,
+        "oxygen": oxygen,
         "care_checklist": {
             "medications": med_checklist,
             "care_tasks": task_checklist,
         },
-        "symptoms": symptoms,
-        "compliance_pct": compliance_pct,
+        "symptoms": _symptoms(*args) if full or 'symptoms' in sections else [],
+        "compliance_pct": _care_compliance(med_checklist, task_checklist)["overall_pct"],
     }
 
 
@@ -966,7 +901,6 @@ async def weekly_summary(
     patient_id: int,
     end_date: str = Query(None, description="End date YYYY-MM-DD, defaults to today"),
     db: Session = Depends(get_db),
-    _: bool = Depends(require_read_access),
 ):
     tz = resolve_tz_for_patient(db, patient_id)
     tz_name = tz.key
@@ -980,10 +914,10 @@ async def weekly_summary(
         end_d = datetime.now(tz).date()
 
     start_d = end_d - timedelta(days=6)
-    dates_range = [start_d + timedelta(days=i) for i in range(7)]
-
-    utc_start, _ = _local_day_bounds(start_d, tz_name)
-    _, utc_end = _local_day_bounds(end_d, tz_name)
+    local_start = datetime.combine(start_d, time.min, tzinfo=tz)
+    local_end = datetime.combine(end_d + timedelta(days=1), time.min, tzinfo=tz)
+    utc_start = make_utc(local_start).replace(tzinfo=None)
+    utc_end = make_utc(local_end).replace(tzinfo=None)
 
     # --- Vitals sparklines ---
     vitals_result = {}
@@ -1078,166 +1012,8 @@ async def weekly_summary(
         }
 
     # --- Compliance ---
-
-    # Pre-fetch all scheduled logs in the period so we can:
-    # 1) detect skipped doses (dose_amount = 0) on active-schedule entries
-    # 2) surface administrations of meds/tasks whose schedule is no longer active
-    period_med_log_rows = db.execute(text("""
-        SELECT schedule_id, scheduled_time, administered_at, dose_amount
-        FROM medication_log
-        WHERE patient_id = :pid
-          AND scheduled_time IS NOT NULL
-          AND scheduled_time >= :start AND scheduled_time < :end
-    """), {"pid": patient_id, "start": utc_start, "end": utc_end}).all()
-    period_skipped_med_keys = {
-        (r.schedule_id, r.scheduled_time.strftime('%Y-%m-%d %H:%M'))
-        for r in period_med_log_rows if r.scheduled_time and r.dose_amount == 0
-    }
-
-    period_task_log_rows = db.execute(text("""
-        SELECT schedule_id, scheduled_time, completed_at, status
-        FROM care_task_log
-        WHERE patient_id = :pid
-          AND scheduled_time IS NOT NULL
-          AND scheduled_time >= :start AND scheduled_time < :end
-    """), {"pid": patient_id, "start": utc_start, "end": utc_end}).all()
-    period_skipped_task_keys = {
-        (r.schedule_id, r.scheduled_time.strftime('%Y-%m-%d %H:%M'))
-        for r in period_task_log_rows if r.scheduled_time and r.status == 'skipped'
-    }
-
-    med_total = 0
-    med_administered = 0
-    med_on_time = 0
-    med_late = 0
-    med_skipped = 0
-    med_missed = 0
-    task_total = 0
-    task_completed = 0
-    task_skipped = 0
-    task_missed = 0
-
-    covered_med_keys = set()
-    covered_task_keys = set()
-
-    def _utc_minute_key(sid, st):
-        if st is None:
-            return None
-        if isinstance(st, str):
-            st = datetime.fromisoformat(st)
-        if st.tzinfo is None:
-            st = st.replace(tzinfo=timezone.utc)
-        return (sid, st.astimezone(timezone.utc).strftime('%Y-%m-%d %H:%M'))
-
-    for day in dates_range:
-        meds = get_scheduled_medications(db, day, patient_id, tz=tz)
-        for m in meds:
-            if m.get("is_prn"):
-                continue
-            mkey = _utc_minute_key(m.get("schedule_id"), m.get("scheduled_time"))
-            if mkey in covered_med_keys:
-                continue
-            covered_med_keys.add(mkey)
-            med_total += 1
-            if mkey in period_skipped_med_keys:
-                med_skipped += 1
-            elif m.get("completed"):
-                med_administered += 1
-                st = m["scheduled_time"]
-                ca = m.get("completed_at")
-                if st and ca:
-                    if isinstance(st, str):
-                        st = datetime.fromisoformat(st)
-                    if isinstance(ca, str):
-                        ca = datetime.fromisoformat(ca)
-                    if st.tzinfo is None:
-                        st = st.replace(tzinfo=timezone.utc)
-                    if ca.tzinfo is None:
-                        ca = ca.replace(tzinfo=timezone.utc)
-                    if abs((ca - st).total_seconds()) <= 900:
-                        med_on_time += 1
-                    else:
-                        med_late += 1
-                else:
-                    med_on_time += 1
-            else:
-                med_missed += 1
-
-        tasks = get_scheduled_care_tasks(db, day, patient_id, tz=tz)
-        for t in tasks:
-            tkey = _utc_minute_key(t.get("schedule_id"), t.get("scheduled_time"))
-            if tkey in covered_task_keys:
-                continue
-            covered_task_keys.add(tkey)
-            task_total += 1
-            if tkey in period_skipped_task_keys:
-                task_skipped += 1
-            elif t.get("completed"):
-                task_completed += 1
-            else:
-                task_missed += 1
-
-    # Add log entries whose schedule isn't covered above (inactive meds/tasks).
-    # We can't show "missed" for these — we don't know which days they were
-    # scheduled — but actual administrations and skips are recorded in the log.
-    for r in period_med_log_rows:
-        if r.scheduled_time is None:
-            continue
-        key = (r.schedule_id, r.scheduled_time.strftime('%Y-%m-%d %H:%M'))
-        if key in covered_med_keys:
-            continue
-        covered_med_keys.add(key)
-        med_total += 1
-        if r.dose_amount == 0:
-            med_skipped += 1
-        elif r.administered_at and r.scheduled_time:
-            sched = r.scheduled_time.replace(tzinfo=timezone.utc) if r.scheduled_time.tzinfo is None else r.scheduled_time
-            admin = r.administered_at if r.administered_at.tzinfo else r.administered_at.replace(tzinfo=timezone.utc)
-            med_administered += 1
-            if abs((admin - sched).total_seconds()) <= 900:
-                med_on_time += 1
-            else:
-                med_late += 1
-        else:
-            med_administered += 1
-            med_on_time += 1
-
-    for r in period_task_log_rows:
-        if r.scheduled_time is None:
-            continue
-        key = (r.schedule_id, r.scheduled_time.strftime('%Y-%m-%d %H:%M'))
-        if key in covered_task_keys:
-            continue
-        covered_task_keys.add(key)
-        task_total += 1
-        if r.status == 'skipped':
-            task_skipped += 1
-        else:
-            task_completed += 1
-
-    # Skipped items are intentional non-doses — drop them from the denominator
-    # so a legitimate skip doesn't drag the percentage down.
-    compliance_denom = (med_total - med_skipped) + (task_total - task_skipped)
-    total_done = med_administered + task_completed
-    overall_pct = round(total_done / compliance_denom * 100, 1) if compliance_denom > 0 else None
-
-    compliance = {
-        "medications": {
-            "total_scheduled": med_total,
-            "administered": med_administered,
-            "on_time": med_on_time,
-            "late": med_late,
-            "skipped": med_skipped,
-            "missed": med_missed,
-        },
-        "care_tasks": {
-            "total_scheduled": task_total,
-            "completed": task_completed,
-            "skipped": task_skipped,
-            "missed": task_missed,
-        },
-        "overall_pct": overall_pct,
-    }
+    med_checklist, task_checklist = _care_checklists(db, patient_id, local_start, local_end, sections=None)
+    compliance = _care_compliance(med_checklist, task_checklist)
 
     # --- Nutrition ---
     nutrition_rows = db.execute(text(f"""

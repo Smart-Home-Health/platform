@@ -117,7 +117,7 @@ export default function AdminV2UserEdit() {
             </CfgFields>
 
             <CfgFields>
-              <EmField label="Email" htmlFor="ue-email" hint="Optional — used to identify the account only">
+              <EmField label="Email" htmlFor="ue-email" hint="Optional. PDF reports require access to the care profile. Saving this address doesn’t schedule reports.">
                 <input
                   id="ue-email"
                   className="em-input"

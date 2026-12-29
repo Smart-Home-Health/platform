@@ -27,6 +27,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Chart from 'chart.js/auto';
 import annotationPlugin from 'chartjs-plugin-annotation';
 import config, { apiFetch } from '../../config';
+import { useAuth } from '../../contexts/AuthContext';
 import { useAdminPatient } from '../../contexts/AdminPatientContext';
 import AdminV2Layout from './AdminV2Layout';
 import { useNavigate } from 'react-router-dom';
@@ -39,6 +40,7 @@ import BottomSheet from '../capture/components/BottomSheet';
 import { useChartColors } from '../../hooks/useChartColors';
 import { hexAlpha } from '../../utils/themeTokens';
 import { alarmsFor } from './reports/dayOverDay';
+import { useReportRequest } from './reports/useReportRequest';
 import {
   DEFAULT_START_HOUR, DEFAULT_END_HOUR, STATUS_TONE,
   windowLabel, windowHours, nightLabel, formatMinutes, formatTime,
@@ -71,6 +73,7 @@ const hourLabel = (h) => {
 };
 
 const AdminV2ReportsOvernight = () => {
+  const { user, hasReadAccess } = useAuth();
   const { selectedPatient } = useAdminPatient();
   const navigate = useNavigate();
 
@@ -83,17 +86,13 @@ const AdminV2ReportsOvernight = () => {
   const [startHour, setStartHour] = useState(DEFAULT_START_HOUR);
   const [endHour, setEndHour] = useState(DEFAULT_END_HOUR);
 
-  const [data, setData] = useState(null);
   const [settings, setSettings] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [markers, setMarkers] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
   const [showAllEpisodes, setShowAllEpisodes] = useState(false);
   const [openGroup, setOpenGroup] = useState(null); // 'medications' | 'care_tasks'
-  const [shared, setShared] = useState(null);
 
   const rootRef = useRef(null);
   const spo2Ref = useRef(null);
@@ -122,34 +121,12 @@ const AdminV2ReportsOvernight = () => {
     return () => { live = false; };
   }, []);
 
-  useEffect(() => {
-    if (!selectedPatient) return undefined;
-    let live = true;
-    setLoading(true);
-    setError(null);
-    setShared(null);
-
-    const params = new URLSearchParams({
-      patient_id: selectedPatient.id,
-      report_date: reportDate,
-      start_hour: startHour,
-      end_hour: endHour,
-    });
-
-    apiFetch(`${config.apiUrl}/api/reports/overnight?${params}`)
-      .then(async res => {
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.detail || `Server error ${res.status}`);
-        }
-        return res.json();
-      })
-      .then(d => { if (live) setData(d); })
-      .catch(e => { if (live) { setError(e.message); setData(null); } })
-      .finally(() => { if (live) setLoading(false); });
-
-    return () => { live = false; };
-  }, [selectedPatient, reportDate, startHour, endHour]);
+  const { data, loading, error, shared, setShared } = useReportRequest('overnight', {
+    patient_id: selectedPatient?.id,
+    report_date: reportDate,
+    start_hour: startHour,
+    end_hour: endHour,
+  });
 
   // Memoized because the chart effect keys on it: a fresh [] each render would
   // tear down and rebuild both charts every time anything else moved.
@@ -376,7 +353,7 @@ const AdminV2ReportsOvernight = () => {
       // A cancelled share is not a failure worth shouting about.
       setShared(null);
     }
-  }, [data, selectedPatient, startHour, endHour]);
+  }, [data, selectedPatient, startHour, endHour, setShared]);
 
   const vs = data?.vitals_summary || {};
   const symptoms = data?.symptoms || [];
@@ -388,11 +365,11 @@ const AdminV2ReportsOvernight = () => {
   ].filter(g => g.items.length > 0);
 
   const body = () => {
-    if (!selectedPatient) {
+    if (selectedPatient?.id == null) {
       return <div className="rpt-empty">Whose overnight report would you like to see?</div>;
     }
     if (error) return <div className="rpt-error">{error}</div>;
-    if (loading && !data) return <div className="rpt-empty">Loading…</div>;
+    if (loading) return <div className="rpt-empty">Loading…</div>;
     if (!data) return null;
 
     return (
@@ -516,12 +493,17 @@ const AdminV2ReportsOvernight = () => {
           <section className="rpt-card">
             <div className="rpt-card-head">
               <span className="rpt-card-title">Care checklist</span>
-              <span className={`rpt-card-note${care.done < care.total ? ' rpt-warn' : ' rpt-ok'}`}>
-                {care.done} of {care.total} completed
-              </span>
+              {care.total > 0 && (
+                <span className={`rpt-card-note${care.needsReview || care.done < care.total ? ' rpt-warn' : ' rpt-ok'}`}>
+                  {care.done} of {care.total} completed
+                </span>
+              )}
             </div>
+            {care.covered > 0 && <div className="ovn-card-sub">{care.covered} covered by calendar</div>}
             {groups.map(g => {
               const open = openGroup === g.key;
+              const { done, total, missed, covered, needsReview } = g.roll;
+              const count = total ? `${done} / ${total} completed` : covered ? `${covered} covered` : '';
               return (
                 <div key={g.key} className="ovn-group">
                   <button
@@ -530,13 +512,14 @@ const AdminV2ReportsOvernight = () => {
                     onClick={() => setOpenGroup(open ? null : g.key)}
                     aria-expanded={open}
                   >
-                    <span className={`ovn-group-icon${g.roll.done === g.roll.total ? ' done' : ''}`}>
+                    <span className={`ovn-group-icon${!needsReview && done === total ? ' done' : ''}`}>
                       <g.Icon size={16} />
                     </span>
                     <span className="ovn-group-name">{g.label}</span>
                     <span className="ovn-group-count">
-                      {g.roll.done} / {g.roll.total} completed
-                      {g.roll.missed > 0 && <> · <span className="miss">{g.roll.missed} missed</span></>}
+                      {count}
+                      {missed > 0 && <> · <span className="miss">{missed} missed</span></>}
+                      {needsReview > 0 && <>{count && ' · '}<span className="rpt-warn">Needs review: {needsReview}</span></>}
                     </span>
                     <ChevronDownIcon size={15} className="rpt-chevron" style={open ? { transform: 'rotate(180deg)' } : undefined} />
                   </button>
@@ -549,7 +532,7 @@ const AdminV2ReportsOvernight = () => {
                           <span className={`ovn-item-status ${STATUS_TONE[item.status] || 'muted'}`}>
                             {item.status === 'completed' || item.status === 'on_time'
                               ? (item.administered_at || item.completed_at || 'done')
-                              : item.status}
+                              : item.status === 'needs_review' ? 'Needs review' : item.status}
                           </span>
                         </div>
                       ))}
@@ -591,6 +574,19 @@ const AdminV2ReportsOvernight = () => {
             <FileTextIcon size={15} />
             Export CSV
           </button>
+          {user?.is_system_admin && hasReadAccess && (
+            <button
+              type="button"
+              className="rpt-btn"
+              disabled={!data.window?.start || !data.window?.end}
+              onClick={() => navigate('/care/reports/builder', {
+                state: { patientId: selectedPatient.id, start: data.window.start, end: data.window.end },
+              })}
+            >
+              <FileTextIcon size={15} />
+              Build PDF
+            </button>
+          )}
           <button type="button" className="rpt-btn primary" onClick={shareHandoff}>
             <LinkIcon size={15} />
             Share handoff

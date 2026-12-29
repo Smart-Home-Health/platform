@@ -18,8 +18,9 @@
 // Day over day. The canvas is mocked away — what is worth pinning is the day
 // selection (colour slots, the seven-day cap), that the request reflects the
 // controls, and that the table under the chart says what the data says.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { Profiler } from 'react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 const { chartInstances } = vi.hoisted(() => ({ chartInstances: [] }));
@@ -60,6 +61,7 @@ let reportBody;
 const calls = [];
 
 beforeEach(() => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({});
   chartInstances.length = 0;
   calls.length = 0;
   reportBody = {
@@ -225,5 +227,136 @@ describe('AdminV2ReportsDayOverDay', () => {
     setup();
     await pickDay(2);
     expect(await screen.findByText('Report failed')).toBeInTheDocument();
+  });
+});
+
+describe('Day over day request isolation', () => {
+  const choose = (day, commits) => {
+    fireEvent.click(screen.getByText('Add day'));
+    if (commits) commits.length = 0; // Opening the picker hasn't changed the query yet.
+    fireEvent.click(screen.getByRole('button', { name: String(day) }));
+    fireEvent.click(screen.getByText('Done'));
+  };
+  const debounce = () => act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  const reply = (request, avg, low) => act(async () => request.resolve({
+    ok: true, json: async () => ({ ...reportBody, days: [dayPayload('2026-08-02', avg, low)] }),
+  }));
+  const start = () => {
+    vi.useFakeTimers({ now: new Date('2026-08-18T12:00:00'), toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const requests = [];
+    fetch.mockImplementation((url, options) => {
+      if (url.includes('/api/settings')) return Promise.resolve({ ok: true, json: async () => SETTINGS });
+      const pending = Promise.withResolvers();
+      requests.push({ ...pending, url, signal: options?.signal });
+      return pending.promise;
+    });
+    const commits = [];
+    const record = () => commits.push(!!document.querySelector('canvas, table, .rpt-actions'));
+    const page = id => (
+      <MemoryRouter>
+        <Profiler id="days" onRender={record}><AdminV2ReportsDayOverDay patientId={id} /></Profiler>
+      </MemoryRouter>
+    );
+    const { rerender } = render(page(2));
+    choose(2);
+    return { requests, commits, select: id => rerender(page(id)) };
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('removes A’s chart, table and CSV before B’s debounce and exports just B after arrival', async () => {
+    const reader = new FileReader();
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL(blob) { reader.readAsText(blob); return 'blob:report'; }
+      static revokeObjectURL() {}
+    });
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const { requests, commits, select } = start();
+    await debounce();
+    await reply(requests[0], 97, 81);
+    expect(screen.getByText('81%')).toBeInTheDocument();
+    const oldExport = screen.getByText('Export CSV');
+    commits.length = 0;
+    select(3);
+    fireEvent.click(oldExport);
+    expect.soft(download).not.toHaveBeenCalled();
+    expect(commits[0]).toBe(false);
+    expect(requests).toHaveLength(1);
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    await debounce();
+    expect(requests[1].url).toContain('patient_id=3');
+    expect(document.querySelector('canvas, table, .rpt-actions')).toBeNull();
+    await reply(requests[1], 99, 93);
+    expect(screen.getByText('93%')).toBeInTheDocument();
+    expect(screen.queryByText('81%')).not.toBeInTheDocument();
+    const read = new Promise(resolve => { reader.onloadend = resolve; });
+    fireEvent.click(screen.getByText('Export CSV'));
+    expect(download.mock.contexts[0].download).toBe('day-over-day_spo2_2026-08-02_2026-08-02.csv');
+    await read;
+    expect(reader.result).toContain('2026-08-02,6,99,93,99,100');
+    expect(reader.result).not.toContain(',81,');
+    select(null);
+    await debounce();
+    expect(requests).toHaveLength(2);
+    expect(document.querySelector('canvas, table, .rpt-actions')).toBeNull();
+  });
+
+  it.each([
+    ['Vital', 'heart_rate', 'vital_type=heart_rate'],
+    ['Aggregation', '15min', 'aggregation=15min'],
+    ['Add day', 3, 'dates=2026-08-02%2C2026-08-03'],
+  ])('never relabels old results when changing %s', async (label, value, query) => {
+    const { requests, commits } = start();
+    await debounce();
+    await reply(requests[0], 97, 81);
+    expect(screen.getByText('81%')).toBeInTheDocument();
+    commits.length = 0;
+    if (label === 'Add day') choose(value, commits);
+    else fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    expect(commits[0]).toBe(false);
+    expect(screen.queryByText('Export CSV')).not.toBeInTheDocument();
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    await debounce();
+    expect(requests[1].url).toContain(query);
+    await act(async () => requests[1].reject(new Error('Comparison failed')));
+    expect(screen.getByText('Comparison failed')).toBeInTheDocument();
+    expect(screen.queryByText(/recorded on the selected days/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Remove Sun Aug 2'));
+    expect(screen.queryByText('Comparison failed')).not.toBeInTheDocument();
+  });
+
+  it('ignores late JSON and failures from the first A and B after returning to A', async () => {
+    const { requests, select } = start();
+    await debounce();
+    const json = Promise.withResolvers();
+    await act(async () => requests[0].resolve({ ok: true, json: () => json.promise }));
+    select(3);
+    await debounce();
+    select(2);
+    await debounce();
+    await reply(requests[2], 99, 93);
+    expect(screen.getByText('93%')).toBeInTheDocument();
+    await act(async () => json.resolve(reportBody));
+    expect.soft(screen.queryByText('93%')).toBeInTheDocument();
+    await act(async () => requests[1].reject(new Error('Obsolete failure')));
+    expect(screen.queryByText('Obsolete failure')).not.toBeInTheDocument();
+    expect(screen.getByText('93%')).toBeInTheDocument();
+  });
+
+  it('discards a cleared selection and cancels a replacement still in debounce', async () => {
+    const { requests } = start();
+    await debounce();
+    fireEvent.click(screen.getByLabelText('Remove Sun Aug 2'));
+    await reply(requests[0], 97, 81);
+    expect(screen.getByText('Add a day to compare')).toBeInTheDocument();
+    choose(2);
+    expect(screen.queryByText('81%')).not.toBeInTheDocument();
+    expect(requests[0].signal?.aborted).toBe(true);
+    fireEvent.click(screen.getByLabelText('Remove Sun Aug 2'));
+    await debounce();
+    expect(requests).toHaveLength(1);
   });
 });

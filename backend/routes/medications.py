@@ -26,6 +26,7 @@ from db import get_db
 from crud.calendar_coverage import add_calendar_details
 from dependencies import optional_calendar_reader
 from dependencies import require_schedule_edit, require_read_access, get_current_user, legacy_schedule_patient
+from dependencies import require_schedule_record_permission, require_writable_schedule_profile
 from models.medications import (
     MedicationCreate,
     MedicationUpdate,
@@ -351,7 +352,18 @@ async def toggle_medication_active_endpoint(med_id: int, db: Session = Depends(g
 async def administer_medication_endpoint(med_id: int, data: MedicationAdminister,
                                          db: Session = Depends(get_db),
                                          current_user=Depends(get_current_user)):
-    """Record a medication administration and deduct from quantity. Pass patient_id when administering a patient-specific medication without a global current patient."""
+    """Record a dose or skip for a writable care profile."""
+    require_schedule_record_permission(current_user, "medications")
+    patient_id = data.patient_id
+    if patient_id is None:
+        # Older clients use the selected profile. Resolve it once, before
+        # authorization, and never default to the first profile in the DB.
+        try:
+            patient_id = int(get_setting(db, "current_patient_id"))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Choose a care profile before recording this medication.")
+    require_writable_schedule_profile(db, current_user, patient_id)
+
     # A dose can't be given in the future — reject an administered_at past now
     # (catches the date-left-on-today slip). Not overridable.
     future = guard_future_administration(data.administered_at, item_label="medication")
@@ -373,7 +385,7 @@ async def administer_medication_endpoint(med_id: int, data: MedicationAdminister
     try:
         result = administer_medication(
             db, med_id, data.dose_amount, data.schedule_id, data.scheduled_time, data.notes,
-            patient_id=data.patient_id, administered_at=data.administered_at,
+            patient_id=patient_id, administered_at=data.administered_at,
             administered_by=getattr(current_user, 'id', None),
         )
     except InsufficientMedicationQuantityError as e:

@@ -22,6 +22,8 @@
 // a daily series carrying each day's own low/avg/high), compliance, nutrition,
 // alerts, equipment_due and symptoms.
 
+import { careBreakdown } from './overnight.js';
+
 export const VITALS = [
   { key: 'spo2', label: 'SpO2', unit: '%', alarmKey: 'low' },
   { key: 'heart_rate', label: 'Heart rate', unit: 'bpm' },
@@ -133,31 +135,34 @@ export function vitalRows(data, alarms = {}, colors = VITAL_COLORS) {
 export function careGroups(compliance) {
   const meds = compliance?.medications || {};
   const tasks = compliance?.care_tasks || {};
-  const group = (label, segments, total) => {
-    const counted = segments.reduce((sum, s) => sum + s.count, 0);
+  const group = (label, counts, completed) => {
+    const needsReview = counts.needs_review || 0;
+    const done = completed.reduce((sum, s) => sum + s.count, 0);
     return {
       label,
-      total: total || counted,
-      segments: segments.filter(s => s.count > 0),
-      done: segments.filter(s => s.key === 'on_time' || s.key === 'late' || s.key === 'completed')
-        .reduce((sum, s) => sum + s.count, 0),
+      // The bar shows all scheduled items; its completion fraction does not.
+      total: counts.total_scheduled,
+      graded: done + (counts.missed || 0),
+      done,
+      segments: [
+        ...completed,
+        { key: 'skipped', label: 'Skipped', count: counts.skipped, tone: 'muted' },
+        { key: 'missed', label: 'Missed', count: counts.missed, tone: 'warn' },
+        { key: 'needs_review', label: 'Needs review', count: needsReview, tone: 'review' },
+      ].filter(s => s.count > 0),
     };
   };
   const out = [];
   if (meds.total_scheduled) {
-    out.push(group('Medications', [
+    out.push(group('Medications', meds, [
       { key: 'on_time', label: 'On time', count: meds.on_time || 0, tone: 'ok' },
       { key: 'late', label: 'Late', count: meds.late || 0, tone: 'warn' },
-      { key: 'skipped', label: 'Skipped', count: meds.skipped || 0, tone: 'muted' },
-      { key: 'missed', label: 'Missed', count: meds.missed || 0, tone: 'warn' },
-    ], meds.total_scheduled));
+    ]));
   }
   if (tasks.total_scheduled) {
-    out.push(group('Care tasks', [
+    out.push(group('Care tasks', tasks, [
       { key: 'completed', label: 'Completed', count: tasks.completed || 0, tone: 'ok' },
-      { key: 'skipped', label: 'Skipped', count: tasks.skipped || 0, tone: 'muted' },
-      { key: 'missed', label: 'Missed', count: tasks.missed || 0, tone: 'warn' },
-    ], tasks.total_scheduled));
+    ]));
   }
   return out;
 }
@@ -168,11 +173,22 @@ export function careTotals(compliance) {
   const scheduled = (meds.total_scheduled || 0) + (tasks.total_scheduled || 0);
   const done = (meds.on_time || 0) + (meds.late || 0) + (tasks.completed || 0);
   const missed = (meds.missed || 0) + (tasks.missed || 0);
+  const skipped = (meds.skipped || 0) + (tasks.skipped || 0);
+  const needsReview = (meds.needs_review || 0) + (tasks.needs_review || 0);
+  // A skip is resolved but not graded. Null means no grade; only older
+  // payloads missing the percentage need a local calculation.
+  const graded = done + missed;
+  let pct = compliance?.overall_pct;
+  if (pct === undefined) pct = graded ? Math.round((done / graded) * 1000) / 10 : null;
   return {
     scheduled,
+    graded,
     done,
     missed,
-    pct: compliance?.overall_pct ?? (scheduled ? Math.round((done / scheduled) * 1000) / 10 : null),
+    skipped,
+    needsReview,
+    pct,
+    tone: needsReview || (pct !== null && pct < 90) ? 'warn' : pct === null ? null : 'ok',
   };
 }
 
@@ -205,6 +221,10 @@ export const formatNumber = (n, digits = 0) =>
 /* The four figures at the top. Care adherence is amber when short, never red. */
 export function headlineTiles(data) {
   const care = careTotals(data?.compliance);
+  const careNotes = [];
+  if (care.graded) careNotes.push(`${care.done} of ${care.graded}`);
+  if (care.skipped) careNotes.push(`${care.skipped} skipped`);
+  if (care.needsReview) careNotes.push(`Needs review: ${care.needsReview}`);
   const alerts = data?.alerts || {};
   const nutrition = data?.nutrition || {};
   const equipment = equipmentRollup(data?.equipment_due);
@@ -213,8 +233,8 @@ export function headlineTiles(data) {
       key: 'care',
       label: 'Care completed',
       value: care.pct === null ? '—' : `${care.pct}%`,
-      note: care.scheduled ? `${care.done} of ${care.scheduled}` : 'Nothing scheduled',
-      tone: care.pct === null ? null : care.pct >= 90 ? 'ok' : 'warn',
+      note: careNotes.join(' · ') || 'Nothing scheduled',
+      tone: care.tone,
     },
     {
       key: 'alerts',
@@ -259,7 +279,15 @@ export function buildSummary(data, { patientName, alarms = {} } = {}) {
   });
 
   if (care.scheduled) {
-    lines.push(`Care: ${care.done} of ${care.scheduled} completed${care.pct !== null ? ` (${care.pct}%)` : ''}${care.missed ? ` · ${care.missed} missed` : ''}`);
+    const parts = [];
+    if (care.pct !== null) parts.push(`${care.done} of ${care.graded} completed (${care.pct}%)`);
+    if (care.missed) parts.push(`${care.missed} missed`);
+    if (care.skipped) parts.push(`${care.skipped} skipped`);
+    if (care.needsReview) {
+      const { medications, care_tasks } = data.compliance;
+      parts.push(`Needs review: ${careBreakdown(medications?.needs_review, care_tasks?.needs_review)}`);
+    }
+    lines.push(`Care: ${parts.join(' · ')}`);
   }
   lines.push(alerts.total ? `Alert triggers: ${alerts.total}` : 'Alert triggers: none');
   if (nutrition.avg_calories) {

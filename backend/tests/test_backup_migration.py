@@ -743,13 +743,24 @@ def test_missing_required_table_is_not_treated_as_empty_legacy_history(db_sessio
     assert inspect(db.connection()).has_table("nutrition_items")
 
 
-@pytest.mark.parametrize('schema_version,calendar_preview', [(1, False), (2, False), (3, False), (3, True), (4, False)])
+@pytest.mark.parametrize('schema_version,calendar_preview', [
+    (1, False), (2, False), (3, False), (3, True), (4, False), (5, False), (6, False), (7, False),
+])
 def test_previous_strict_archives_restore(db_session, migration_graph, schema_version, calendar_preview):
     g = migration_graph
     members = _members(_export(db_session, g))
     manifest = json.loads(members['manifest.json'])
     manifest['schema_version'] = schema_version
-    absent = [] if calendar_preview else ['care_calendar_entries', 'care_calendar_coverage']
+    absent = [] if calendar_preview or schema_version >= 5 else ['care_calendar_entries', 'care_calendar_coverage']
+    manifest['tables']['medication_logs'].remove('source_local_candidate')
+    _change_json(members, 'medication_logs.json', lambda rows: [r.pop('source_local_candidate') for r in rows])
+    if schema_version < 7:
+        manifest['tables']['medication_schedules'].remove('cron_updated_at')
+        _change_json(members, 'medication_schedules.json', lambda rows: [r.pop('cron_updated_at') for r in rows])
+    if schema_version < 6:
+        for name in ('medication_logs', 'care_task_logs'):
+            manifest['tables'][name].remove('detached_schedule')
+            _change_json(members, name + '.json', lambda rows: [r.pop('detached_schedule') for r in rows])
     if calendar_preview:
         manifest['tables']['care_calendar_coverage'].remove('effective_time')
         _change_json(members, 'care_calendar_coverage.json', lambda rows: [r.pop('effective_time') for r in rows])
@@ -765,7 +776,109 @@ def test_previous_strict_archives_restore(db_session, migration_graph, schema_ve
     for name in absent:
         del manifest['tables'][name], manifest['counts'][name], members[name + '.json']
     members['manifest.json'] = json.dumps(manifest).encode()
-    assert restore_patient_from_targz(db_session, _pack(members), g.target.id)['new_patient_id']
+    restored = restore_patient_from_targz(db_session, _pack(members), g.target.id)['new_patient_id']
+    assert restored
+    slot, = _patient_rows(db_session, MedicationSchedule, restored)
+    assert slot.cron_updated_at is None
+    med_log, = _patient_rows(db_session, MedicationLog, restored)
+    assert med_log.source_local_candidate is None
+    for model in (MedicationLog, CareTaskLog):
+        log, = _patient_rows(db_session, model, restored)
+        assert log.detached_schedule is None
+
+
+@pytest.mark.parametrize('source_ids', [(9, 10), ('9', '10'), (9, '10'), ('a', 'b'), (9, '9'), ('09', '9')])
+def test_reversed_log_arrays_keep_source_order_and_references(db_session, migration_graph, source_ids):
+    db, g = db_session, migration_graph
+    original, = _patient_rows(db, MedicationLog, g.source.id)
+    _add(db, MedicationLog, patient_id=g.source.id, medication_id=original.medication_id,
+         schedule_id=original.schedule_id, administered_at=WHEN, created_at=WHEN, dose_amount=1, notes='second')
+    _add(db, CareTaskLog, patient_id=g.source.id, care_task_id=g.care_log.care_task_id,
+         completed_at=WHEN, created_at=WHEN, notes='second')
+    # Editing an older row can move it to the end of the physical scan.
+    original.notes = g.care_log.notes = 'first'
+    db.commit()
+    members = _members(_export(db, g))
+    for name in ('medication_logs.json', 'care_task_logs.json'):
+        entries = json.loads(members[name])
+        assert [r['notes'] for r in entries] == ['first', 'second']
+        entries[0]['id'], entries[1]['id'] = source_ids
+        members[name] = json.dumps(entries[::-1]).encode()
+    for name in ('nutrition_intakes.json', 'nutrition_outputs.json'):
+        _change_json(members, name, lambda rows: [r.update(care_task_log_id=source_ids[0]) for r in rows
+                                                if r.get('care_task_log_id') == g.care_log.id])
+    restored = restore_patient_from_targz(db, _pack(members), g.target.id)['new_patient_id']
+    for model in (MedicationLog, CareTaskLog):
+        first, second = sorted(_patient_rows(db, model, restored), key=lambda row: row.id)
+        assert (first.notes, second.notes) == ('first', 'second')
+        assert first.voided_at and not second.voided_at
+    # The original first task is referenced by intake history, even though voided.
+    for model in (NutritionIntake, NutritionOutput):
+        linked = [i for i in _patient_rows(db, model, restored) if i.care_task_log_id]
+        assert [i.care_task_log_id for i in linked] == [first.id]
+
+
+def test_retirement_does_not_move_the_archived_recurrence_edit_time(db_session, migration_graph):
+    db, g = db_session, migration_graph
+    slot, = _patient_rows(db, MedicationSchedule, g.source.id)
+    slot.active = False
+    slot.updated_at = WHEN + timedelta(days=1)
+    db.commit()
+    restored = restore_patient_from_targz(db, _export(db, g), g.target.id)['new_patient_id']
+    copied, = _patient_rows(db, MedicationSchedule, restored)
+    assert not copied.active and copied.updated_at == slot.updated_at
+    db.delete(copied)
+    db.commit()
+    log, = _patient_rows(db, MedicationLog, restored)
+    assert datetime.fromisoformat(log.detached_schedule['updated_at']) == WHEN
+
+
+def test_detached_schedule_roundtrip_preserves_matching_and_rejection(db_session, migration_graph):
+    from schemas.care_task_schedule import CareTaskSchedule
+
+    db, g = db_session, migration_graph
+    med_slot, = _patient_rows(db, MedicationSchedule, g.source.id)
+    other = _add(db, CareTask, patient_id=g.source.id, name='Different task', created_at=WHEN, updated_at=WHEN)
+    task_slot = _add(db, CareTaskSchedule, care_task_id=other.id, patient_id=g.source.id,
+                     cron_expression='0 10 * * *', created_at=WHEN, updated_at=WHEN)
+    g.care_log.schedule_id = task_slot.id
+    db.flush()
+    db.delete(med_slot)
+    db.delete(task_slot)
+    db.commit()
+    archive = _export(db, g)
+    assert json.loads(_members(archive)['manifest.json'])['schema_version'] == 8
+    restored = restore_patient_from_targz(db, archive, g.target.id)['new_patient_id']
+    med, = _patient_rows(db, MedicationLog, restored)
+    task, = _patient_rows(db, CareTaskLog, restored)
+    assert med.schedule_id is None and med.detached_schedule['matched'] is True
+    assert med.detached_schedule['cron_expression'] == '0 10 * * *'
+    assert task.schedule_id is None and task.detached_schedule == {'matched': False}
+    assert med.voided_at and task.voided_at
+
+
+@pytest.mark.parametrize('candidate', ['not a timestamp', '2026-07-04T13:30:00', '2026-07-08T13:30:00Z', True, None])
+def test_invalid_medication_clock_evidence_rejected_before_writes(db_session, migration_graph, candidate):
+    db, g = db_session, migration_graph
+    members = _members(_export(db, g))
+    _change_json(members, 'medication_logs.json', lambda rows: rows[0].update(
+        scheduled_time=WHEN.replace(tzinfo=None).isoformat(), source_local_candidate=candidate))
+    before = _counts(db)
+    with pytest.raises(ValueError, match='Invalid medication_logs.source_local_candidate'):
+        restore_patient_from_targz(db, _pack(members), g.target.id)
+    assert _counts(db) == before
+
+
+def test_import_rejects_malformed_detached_schedule(db_session, migration_graph):
+    db, g = db_session, migration_graph
+    members = _members(_export(db, g))
+    _change_json(members, 'care_task_logs.json', lambda rows: rows[0].update(
+        detached_schedule={'matched': 'true', 'key': 'not a schedule'}))
+    before = _counts(db)
+    with pytest.raises(ValueError, match='detached_schedule'):
+        restore_patient_from_targz(db, _pack(members), g.target.id)
+    assert _counts(db) == before
+
 
 def test_reminder_roundtrip_preserves_timing_and_remaps_schedule(db_session, migration_graph):
     g = migration_graph

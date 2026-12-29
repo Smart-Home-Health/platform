@@ -16,10 +16,12 @@
 """
 User authentication and authorization models
 """
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, Table, Text, JSON, Enum as SQLEnum
+from sqlalchemy import (Column, Integer, String, Boolean, DateTime, ForeignKey, Table, Text, JSON,
+                        Enum as SQLEnum, and_, bindparam, or_)
 from sqlalchemy.orm import relationship
 from datetime import datetime
 from db import Base
+from utils import datetime_utils
 import enum
 
 
@@ -45,6 +47,14 @@ user_roles = Table(
     Column('updated_at', DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False),
     Column('expires_at', DateTime, nullable=True),  # Optional expiration for temporary roles
 )
+
+
+def _current_user_role():
+    # Evaluate UTC at query execution, not mapper setup. This join applies to
+    # loaded roles, permissions derived from them and User.roles.any() alike.
+    now = bindparam(None, callable_=lambda: datetime_utils.utc_now().replace(tzinfo=None), type_=DateTime)
+    return and_(User.id == user_roles.c.user_id,
+                or_(user_roles.c.expires_at.is_(None), user_roles.c.expires_at > now))
 
 
 # Association table for many-to-many relationship between roles and permissions
@@ -92,6 +102,7 @@ class User(Base):
     roles = relationship(
         "Role",
         secondary=user_roles,
+        primaryjoin=_current_user_role,
         back_populates="users",
         lazy="selectin"
     )
@@ -177,6 +188,7 @@ class Role(Base):
     users = relationship(
         "User",
         secondary=user_roles,
+        secondaryjoin=_current_user_role,
         back_populates="roles",
         lazy="selectin"
     )

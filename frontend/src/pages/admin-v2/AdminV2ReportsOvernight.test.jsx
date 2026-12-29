@@ -18,8 +18,9 @@
 // Overnight report. Canvas is mocked; what matters is that the request follows
 // the night and window, that the strip reports what the payload says, and that
 // the handoff leaves the page with the right text.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { Profiler } from 'react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 const { chartInstances } = vi.hoisted(() => ({ chartInstances: [] }));
 
@@ -37,11 +38,11 @@ vi.mock('../../hooks/useChartColors', () => ({
   useChartColors: () => ({ grid: '#303030', axis: '#999999', cutout: '#161616', foreground: '#ffffff' }),
 }));
 vi.mock('./AdminV2Layout', () => ({ default: ({ children }) => <div>{children}</div> }));
-vi.mock('../../contexts/AdminPatientContext', () => {
-  const selectedPatient = { id: 2, first_name: 'Elijah', last_name: 'Carty' };
-  return { useAdminPatient: () => ({ selectedPatient }) };
-});
+let selectedPatient;
+vi.mock('../../contexts/AdminPatientContext', () => ({ useAdminPatient: () => ({ selectedPatient }) }));
 const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }));
+let auth;
+vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => auth }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => navigate }));
 
 import AdminV2ReportsOvernight from './AdminV2ReportsOvernight';
@@ -85,9 +86,12 @@ let body;
 const calls = [];
 
 beforeEach(() => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({});
   chartInstances.length = 0;
   calls.length = 0;
   navigate.mockClear();
+  selectedPatient = { id: 2, first_name: 'Profile', last_name: 'A' };
+  auth = { user: { is_system_admin: true }, hasReadAccess: true };
   body = payload();
   vi.setSystemTime(new Date('2026-08-18T09:00:00'));
   vi.stubGlobal('fetch', vi.fn(async (url) => {
@@ -97,8 +101,19 @@ beforeEach(() => {
   }));
 });
 
+afterEach(() => vi.unstubAllGlobals());
+
 const setup = () => render(<AdminV2ReportsOvernight />);
 const lastReportCall = () => calls.filter(u => u.includes('/reports/overnight')).pop();
+
+// Inspect the first commit too: a passive reset alone could hide a flash from rerender().
+const watchNight = () => {
+  const commits = [];
+  const record = () => commits.push(!!document.querySelector('.rpt-stats, canvas, .rpt-actions'));
+  const page = () => <Profiler id="night" onRender={record}><AdminV2ReportsOvernight /></Profiler>;
+  const { rerender } = render(page());
+  return { commits, refresh: () => rerender(page()) };
+};
 
 describe('AdminV2ReportsOvernight', () => {
   it('opens on last night with the 8 PM–8 AM window', async () => {
@@ -184,6 +199,52 @@ describe('AdminV2ReportsOvernight', () => {
     expect(screen.getByText(/Scheduled at 9:00 PM and 11:00 PM/)).toBeInTheDocument();
   });
 
+  it('shows calendar coverage without claiming care was logged or missed', async () => {
+    body = payload({ care_checklist: { care_tasks: [
+      { name: 'Night check', scheduled_time: '9:00 PM', status: 'covered', completed_at: null },
+    ] } });
+    setup();
+    await screen.findByText('Care checklist');
+    const tile = document.querySelector('[data-stat="care"]');
+    expect(tile).toHaveTextContent('1 covered');
+    expect(tile).not.toHaveTextContent(/All done|missed|0\/0|0\/1/);
+    expect(screen.getByText('1 covered by calendar')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Care tasks'));
+    expect(screen.getByText('Night check')).toBeInTheDocument();
+    expect(screen.getByText('covered')).toBeInTheDocument();
+  });
+
+  it('flags both kinds of conflict in the collapsed checklist, scheduled rows and copied handoff', async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    body = payload({ care_checklist: {
+      medications: [
+        { name: 'Dose A', scheduled_time: '9:00 PM', status: 'needs_review', administered_at: null },
+        { name: 'Dose B', scheduled_time: '9:00 PM', status: 'on_time', administered_at: '9:03 PM' },
+      ],
+      care_tasks: [{ name: 'Night check', scheduled_time: '1:15 AM', status: 'needs_review', completed_at: null }],
+    } });
+    setup();
+    await screen.findByText('Care checklist');
+    expect(document.querySelector('[data-stat="care"]')).toHaveTextContent('Needs review: 2');
+    expect(screen.getByText('1 of 1 completed')).toHaveClass('rpt-warn');
+    const meds = screen.getByRole('button', { name: /Medications/ });
+    const tasks = screen.getByRole('button', { name: /Care tasks/ });
+    expect(meds).toHaveTextContent('1 / 1 completed · Needs review: 1');
+    expect(tasks).toHaveTextContent('Needs review: 1');
+    expect(tasks).not.toHaveTextContent(/completed|covered|skipped|missed/);
+    expect(document.querySelector('.ovn-group-icon.done')).toBeNull();
+    for (const [button, name, time] of [[meds, 'Dose A', '9:00 PM'], [tasks, 'Night check', '1:15 AM']]) {
+      fireEvent.click(button);
+      const row = screen.getByText(name).closest('.ovn-item');
+      expect(within(row).getByText(time)).toBeInTheDocument();
+      expect(within(row).getByText('Needs review')).toHaveClass('warn');
+    }
+    fireEvent.click(screen.getByText('Share handoff'));
+    await screen.findByText('Copied to clipboard');
+    expect(writeText.mock.calls[0][0].split('\n')).toContain('Care: 1 of 1 completed · Needs review: 1 medication, 1 care task');
+  });
+
   it('copies a handoff when the device cannot share', async () => {
     const writeText = vi.fn(async () => {});
     vi.stubGlobal('navigator', { clipboard: { writeText } });
@@ -192,7 +253,7 @@ describe('AdminV2ReportsOvernight', () => {
     fireEvent.click(screen.getByText('Share handoff'));
     await waitFor(() => expect(writeText).toHaveBeenCalled());
     const text = writeText.mock.calls[0][0];
-    expect(text).toContain('Elijah Carty · Overnight Aug 17–18 · 8 PM–8 AM');
+    expect(text).toContain('Profile A · Overnight Aug 17–18 · 8 PM–8 AM');
     expect(text).toContain('Alert episodes: 3');
     expect(await screen.findByText('Copied to clipboard')).toBeInTheDocument();
   });
@@ -285,5 +346,146 @@ describe('AdminV2ReportsOvernight', () => {
     }));
     setup();
     expect(await screen.findByText('Overnight failed')).toBeInTheDocument();
+  });
+
+  it('opens the builder with the exact returned night for this profile, not the default hours', async () => {
+    const start = '2026-08-17T22:00';
+    const end = '2026-08-18T06:00';
+    body = payload({ window: { start, end, start_hour: 22, end_hour: 6 } });
+    setup();
+    await screen.findByText('Episodes');
+    fireEvent.click(screen.getByRole('button', { name: 'Build PDF' }));
+    expect(navigate).toHaveBeenCalledWith('/care/reports/builder', { state: { patientId: 2, start, end } });
+  });
+
+  it.each([[false, true], [true, false]])('hides the builder without admin and read access (%s, %s)', async (admin, read) => {
+    auth = { user: { is_system_admin: admin }, hasReadAccess: read };
+    setup();
+    await screen.findByText('Episodes');
+    expect(screen.queryByRole('button', { name: 'Build PDF' })).not.toBeInTheDocument();
+  });
+
+  it('removes A’s report and actions on the first B commit, then shares, exports and builds only B', async () => {
+    const writeText = vi.fn();
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const reader = new FileReader();
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL(blob) { reader.readAsText(blob); return 'blob:report'; }
+      static revokeObjectURL() {}
+    });
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const night = (tag, hr, status) => payload({
+      vitals_chart: [{ ts: 1787011200, spo2: 99, hr }],
+      care_checklist: { care_tasks: [{ name: 'Check', scheduled_time: '9:00 PM', status }] },
+      symptoms: [{ symptom_type: tag, severity: 1 }],
+    });
+    body = night('Only A', 71, 'missed');
+    const { commits, refresh } = watchNight();
+    await screen.findByText('Only A');
+    const actions = screen.getAllByRole('button', { name: /Share handoff|Export CSV|Build PDF/ });
+    expect(actions).toHaveLength(3);
+
+    const pending = Promise.withResolvers();
+    fetch.mockReturnValueOnce(pending.promise);
+    selectedPatient = { id: 3, first_name: 'Profile', last_name: 'B' };
+    commits.length = 0;
+    refresh();
+    expect(fetch.mock.lastCall[0]).toContain('patient_id=3');
+    await act(async () => { actions.forEach(button => fireEvent.click(button)); });
+    expect.soft(writeText.mock.calls).toEqual([]);
+    expect.soft(download).not.toHaveBeenCalled();
+    expect.soft(navigate).not.toHaveBeenCalled();
+    expect(commits[0]).toBe(false);
+    expect(screen.queryByText('Only A')).not.toBeInTheDocument();
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+
+    const next = night('Only B', 84, 'completed');
+    await act(async () => pending.resolve({ ok: true, json: async () => next }));
+    expect(screen.getByText('Only B')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Share handoff'));
+    await screen.findByText('Copied to clipboard');
+    expect(writeText.mock.calls[0][0]).toContain('Profile B · Overnight');
+    expect(writeText.mock.calls[0][0]).toContain('Care: 1 of 1 completed');
+    expect(writeText.mock.calls[0][0]).toContain('Only B');
+    expect(writeText.mock.calls[0][0]).not.toContain('Only A');
+    fireEvent.click(screen.getByText('Export CSV'));
+    expect(download.mock.contexts[0].download).toBe('overnight_2026-08-17.csv');
+    await waitFor(() => expect(reader.result).toContain(',99,84\n'));
+    fireEvent.click(screen.getByText('Build PDF'));
+    expect(navigate).toHaveBeenCalledWith('/care/reports/builder', {
+      state: { patientId: 3, start: next.window.start, end: next.window.end },
+    });
+    selectedPatient = null;
+    refresh();
+    expect(screen.getByText(/Whose overnight report/)).toBeInTheDocument();
+    expect(document.querySelector('canvas, .rpt-actions, .ovn-shared')).toBeNull();
+  });
+
+  it('does not confirm an old native share over a new report, even for the same profile and night', async () => {
+    const sharing = Promise.withResolvers();
+    const share = vi.fn().mockReturnValueOnce(sharing.promise);
+    vi.stubGlobal('navigator', { share });
+    const { rerender } = setup();
+    fireEvent.click(await screen.findByText('Share handoff'));
+    expect(share).toHaveBeenCalledOnce();
+    const original = selectedPatient;
+    selectedPatient = null;
+    rerender(<AdminV2ReportsOvernight />);
+    selectedPatient = original;
+    const refresh = Promise.withResolvers();
+    fetch.mockReturnValueOnce(refresh.promise);
+    rerender(<AdminV2ReportsOvernight />);
+    expect.soft(screen.queryByText('Share handoff')).not.toBeInTheDocument();
+    await act(async () => refresh.resolve({ ok: true, json: async () => body }));
+    await act(async () => sharing.resolve());
+    expect(screen.queryByText('Shared')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Share handoff'));
+    expect(await screen.findByText('Shared')).toBeInTheDocument();
+  });
+
+  it('removes the whole report, including Build PDF, when the night changes', async () => {
+    const { commits } = watchNight();
+    await screen.findByText('Build PDF');
+    const pending = Promise.withResolvers();
+    fetch.mockReturnValueOnce(pending.promise);
+    commits.length = 0;
+    fireEvent.click(screen.getByLabelText('Previous night'));
+    expect(commits[0]).toBe(false);
+    expect(screen.getByText('Aug 16–17')).toBeInTheDocument();
+    expect(screen.queryByText('Build PDF')).not.toBeInTheDocument();
+    expect(document.querySelector('.rpt-stats, canvas, .rpt-actions')).toBeNull();
+    await act(async () => pending.reject(new Error('Night unavailable')));
+    expect(screen.getByText('Night unavailable')).toBeInTheDocument();
+    expect(document.querySelector('.rpt-stats, canvas, .rpt-actions')).toBeNull();
+  });
+
+  it('invalidates both window edges and waits for a fresh result when returning to earlier hours', async () => {
+    const { commits } = watchNight();
+    await screen.findByText('Share handoff');
+    fireEvent.click(screen.getByLabelText('Report settings'));
+    const change = (label, value) => {
+      const pending = Promise.withResolvers();
+      fetch.mockReturnValueOnce(pending.promise);
+      commits.length = 0;
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+      expect(commits[0]).toBe(false);
+      expect(screen.queryByText('Share handoff')).not.toBeInTheDocument();
+      expect(screen.getByText('Loading…')).toBeInTheDocument();
+      return pending;
+    };
+    const start = '2026-08-17T22:00';
+    const end = '2026-08-18T08:00';
+    const night = payload({ window: { start, end, start_hour: 22, end_hour: 8 } });
+    const narrowed = change('Window start', '22');
+    await act(async () => narrowed.resolve({ ok: true, json: async () => night }));
+    expect(screen.getByText('Share handoff')).toBeInTheDocument();
+    const shorter = change('Window end', '6');
+    const restored = change('Window end', '8');
+    await act(async () => shorter.reject(new Error('Old window')));
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    await act(async () => restored.resolve({ ok: true, json: async () => night }));
+    fireEvent.click(screen.getByText('Done'));
+    fireEvent.click(screen.getByText('Build PDF'));
+    expect(navigate).toHaveBeenCalledWith('/care/reports/builder', { state: { patientId: 2, start, end } });
   });
 });

@@ -16,13 +16,13 @@
 """
 FastAPI dependencies for authentication and authorization
 """
-from fastapi import Depends, HTTPException, status, Request
+from fastapi import Depends, HTTPException, status, Request, Response
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from typing import Optional, List
 from db import get_db
 from crud.patients import get_current_patient
-from crud.users import get_permission_by_name, get_user_by_id
+from crud.users import get_permission_by_name, get_user_by_id, is_account_locked, is_user_locked
 from models.users import User, Account
 from schemas.patient import AccessLevel, Patient, PatientAccess
 from utils.datetime_utils import utc_now
@@ -264,6 +264,55 @@ async def require_system_admin(
             detail="System administrator access required"
         )
     return current_user
+
+
+async def require_unlocked_user(
+    _full: bool = Depends(require_full_auth),
+    _read: bool = Depends(require_read_access),
+    account: Account = Depends(get_current_account),
+    user: User = Depends(get_current_user),
+) -> User:
+    """Require an unrestricted session for an active user in the authenticated account."""
+    if not user.account_id or user.account_id != account.id:
+        raise HTTPException(403, 'Account mismatch.')
+    if is_account_locked(account) or is_user_locked(user):
+        raise HTTPException(403, 'Account or user locked.')
+    return user
+
+
+async def require_unlocked_admin(user: User = Depends(require_unlocked_user)) -> User:
+    return await require_system_admin(user)
+
+
+def account_user_or_404(db: Session, actor: User, user_id: int) -> User:
+    """Resolve a management target without letting delegated editors take over an admin."""
+    target = db.query(User).filter_by(id=user_id, account_id=actor.account_id).first()
+    if target is None:
+        raise HTTPException(404, 'User not found')
+    if not actor.is_superuser and target.is_superuser:
+        raise HTTPException(403, 'Only a system administrator can manage administrators.')
+    return target
+
+
+def authorized_role_changes(actor: User, role_ids: Optional[List[int]], target: Optional[User] = None):
+    """An ordinary form save may echo existing roles; don't reissue those grants."""
+    if role_ids is None:
+        return None
+    existing = {role.id for role in target.roles} if target else set()
+    if set(role_ids) == existing:
+        return None
+    if not actor.is_superuser:
+        raise HTTPException(403, 'Only a system administrator can change roles.')
+    return role_ids
+
+
+async def require_report_admin(
+    response: Response,
+    user: User = Depends(require_unlocked_admin),
+) -> User:
+    """Outbound sharing and its credentials require an unlocked, matching account."""
+    response.headers['Cache-Control'] = 'no-store'
+    return user
 
 
 async def get_optional_user(
