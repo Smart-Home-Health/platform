@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.8.6
+
+- **Reports → Overnight → Build PDF** opens the selected night in the new **Report builder**. See unacknowledged alerts and gaps in sensor coverage, choose sections and a time window up to seven days, and show readings as charts, tables or both.
+- Download a PDF without email, or send a copy now or daily to a profile provider, an account business, or an active user on the same account with access to this profile. Confirm the address before sharing. Daily delivery pauses if the address changes or the recipient loses access or becomes unavailable.
+- Unlocked system administrators can save an SMTP server and send a test message under **Configuration → Email**. No email is sent automatically after updating. Clearing an email on a user now removes it.
+- Only unlocked system administrators can change roles or care profile assignments. Expired administrator roles no longer grant access. Removing a profile assignment also clears any duplicate grants.
+- Overnight, Weekly and Day over Day check access to the selected care profile. When you switch profiles or dates, the previous report and its sharing controls disappear while the new report loads.
+- Overnight, Weekly and PDF reports keep separate care entries and scheduled times seconds apart distinct. Calendar coverage no longer counts as completed care.
+- If equally matching entries say both **skipped** and **done**, reports flag the dose or task once as **Needs review**. It counts as neither completed nor missed.
+- Disabling a schedule no longer shifts older local-time entries to another night. New backups preserve log order and the original database’s clock interpretation when moving between time zones.
+- Skips stay in the period when care was due. Reports keep older doses and skips that can be matched to a schedule after deactivation. Deleting a schedule after this update no longer makes mismatched medication or task entries count.
+- Recording a dose or skip now checks medication permissions, care profile access and the selected schedule before saving the entry or changing stock. Existing records and inventory are not rewritten.
+
+Migrations 067 and 068 add account email settings and opt-in schedules. Neither is included in care profile exports. Migration 069 tracks medication timing changes separately and preserves matching information when a schedule is deleted. It cannot recover links lost before the update. The email attachment contains private health data and is not password-protected.
+
 ## 0.8.5
 
 - Setup, profile pickers, care screens, and reports now use family-friendly wording. Choose **Add care profile** to start tracking someone’s care.

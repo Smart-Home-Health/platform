@@ -13,7 +13,7 @@
 #
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
-from sqlalchemy import Column, Integer, String, Text, ForeignKey, Boolean, TIMESTAMP
+from sqlalchemy import Column, Integer, String, Text, ForeignKey, Boolean, TIMESTAMP, JSON
 from sqlalchemy.orm import relationship
 from schemas import Base
 
@@ -23,7 +23,8 @@ class CareTaskLog(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     care_task_id = Column(Integer, ForeignKey('care_task.id'), nullable=False)
     patient_id = Column(Integer, ForeignKey('patients.id'), nullable=False)  # Always required for logs
-    schedule_id = Column(Integer, ForeignKey('care_task_schedule.id'), nullable=True)  # Null if completed without schedule
+    schedule_id = Column(Integer, ForeignKey('care_task_schedule.id', ondelete='SET NULL'), nullable=True)
+    detached_schedule = Column(JSON(none_as_null=True), nullable=True)
     
     # Completion details
     completed_at = Column(TIMESTAMP(timezone=True), nullable=False)

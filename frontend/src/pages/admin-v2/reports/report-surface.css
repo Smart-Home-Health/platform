@@ -42,6 +42,23 @@
   --rpt-plot: var(--vc-plot-bg);
 }
 
+/* Print on light paper even when the screen is dark. The labels must also
+   be readable when the print dialog omits card backgrounds. */
+@media print {
+  .rpt.ovn, .rpt.wk {
+    --rpt-surface: #fff;
+    --rpt-raised: #f5f6f7;
+    --rpt-line: #bbc3cb;
+    --rpt-text: #000;
+    --rpt-text-2: #1a232e;
+    --rpt-text-3: #3a4550;
+    --rpt-accent: #075a70;
+    --rpt-alarm: #6d4200;
+    --rpt-breach: #9c1f0b;
+    --rpt-ok: #0a5f2b;
+  }
+}
+
 .rpt, .rpt * { box-sizing: border-box; }
 :where(.rpt) button {
   font-family: var(--vc-font-mono);

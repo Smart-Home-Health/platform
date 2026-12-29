@@ -164,6 +164,8 @@ const getTopNavItems = (section, hasAnyPermission, hasReadAccess, isSystemAdmin)
       { path: '/care/reports', label: 'Day over Day' },
       { path: '/care/reports/overnight', label: 'Overnight' },
       { path: '/care/reports/weekly', label: 'Weekly Summary' },
+      ...(isSystemAdmin && hasReadAccess
+        ? [{ path: '/care/reports/builder', label: 'Report builder' }] : []),
     ],
     profile: [
       // Patient profile sections
@@ -205,6 +207,8 @@ const getTopNavItems = (section, hasAnyPermission, hasReadAccess, isSystemAdmin)
           ],
         }] : []),
       { path: '/care/configuration/mqtt', label: 'MQTT' },
+      ...(isSystemAdmin && hasReadAccess
+        ? [{ path: '/care/configuration/email', label: 'Email' }] : []),
       { path: '/care/configuration/home-assistant', label: 'Home Assistant' },
       { path: '/care/configuration/environment', label: 'Environment' },
       ...(isSystemAdmin

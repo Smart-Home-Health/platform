@@ -42,7 +42,7 @@ const week = (over = {}) => ({
     weight: { min: null, avg: null, max: null, daily: [] },
   },
   compliance: {
-    medications: { total_scheduled: 107, administered: 108, on_time: 25, late: 100, skipped: 0, missed: 17 },
+    medications: { total_scheduled: 67, administered: 58, on_time: 25, late: 33, skipped: 0, missed: 9 },
     care_tasks: { total_scheduled: 35, completed: 30, skipped: 2, missed: 3 },
     overall_pct: 88,
   },
@@ -139,8 +139,39 @@ describe('care', () => {
     expect(tones).not.toContain('breach');
   });
 
+  it('includes reviews in each bar but not in its completion count', () => {
+    const [meds, tasks] = careGroups({
+      medications: { total_scheduled: 4, on_time: 1, skipped: 1, missed: 1, needs_review: 1 },
+      care_tasks: { total_scheduled: 2, needs_review: 2 },
+    });
+    expect(meds).toMatchObject({ total: 4, graded: 2, done: 1 });
+    expect(meds.segments.map(s => s.key)).toEqual(['on_time', 'skipped', 'missed', 'needs_review']);
+    expect(meds.segments.at(-1)).toMatchObject({ label: 'Needs review', count: 1 });
+    // Adjacent segments must not look like one continuous run of missed care.
+    expect(meds.segments.at(-1).tone).not.toBe(meds.segments.at(-2).tone);
+    expect(tasks).toMatchObject({ total: 2, graded: 0, done: 0 });
+    expect(tasks.segments).toMatchObject([{ key: 'needs_review', label: 'Needs review', count: 2 }]);
+  });
+
   it('adds both groups into one completed figure', () => {
-    expect(careTotals(week().compliance)).toMatchObject({ scheduled: 142, done: 155, missed: 20, pct: 88 });
+    expect(careTotals(week().compliance)).toMatchObject({ scheduled: 102, done: 88, missed: 12, needsReview: 0, pct: 88 });
+  });
+
+  it('distinguishes scheduled and gradable care when computing a missing percentage', () => {
+    const totals = careTotals({
+      medications: { total_scheduled: 4, on_time: 1, late: 1, skipped: 1, needs_review: 1 },
+      care_tasks: { total_scheduled: 3, missed: 1, needs_review: 2 },
+    });
+    expect(totals).toMatchObject({ scheduled: 7, graded: 3, done: 2, missed: 1, skipped: 1, needsReview: 3, pct: 66.7 });
+  });
+
+  it.each([
+    [{ total_scheduled: 1, needs_review: 1 }, null],
+    [{ total_scheduled: 1, skipped: 1 }, null],
+    [{ total_scheduled: 2, skipped: 1, needs_review: 1 }, undefined],
+    [{ total_scheduled: 1, needs_review: 0, missed: 1 }, 0],
+  ])('distinguishes ungraded items from a real zero for %j', (medications, overall_pct) => {
+    expect(careTotals({ medications, overall_pct }).pct).toBe(overall_pct ?? null);
   });
 
   it('says nothing rather than dividing by zero on an empty week', () => {
@@ -181,7 +212,7 @@ describe('headlineTiles', () => {
   it('reports the week in four figures', () => {
     const t = tiles(week());
     expect(t.care.value).toBe('88%');
-    expect(t.care.note).toBe('155 of 142');
+    expect(t.care.note).toBe('88 of 100 · 2 skipped');
     expect(t.alerts.value).toBe(180);
     expect(t.calories.value).toBe('1,575');
     expect(t.equipment.note).toBe('Nothing due');
@@ -190,6 +221,16 @@ describe('headlineTiles', () => {
   it('keeps care amber when short and never red', () => {
     expect(tiles(week()).care.tone).toBe('warn');
     expect(tiles(week({ compliance: { ...week().compliance, overall_pct: 96 } })).care.tone).toBe('ok');
+  });
+
+  it.each([
+    [{ total_scheduled: 2, needs_review: 2 }, null, '—', 'Needs review: 2'],
+    [{ total_scheduled: 2, needs_review: 1, completed: 1 }, 100, '100%', '1 of 1 · Needs review: 1'],
+    [{ total_scheduled: 3, needs_review: 1, completed: 1, skipped: 1 }, 100, '100%', '1 of 1 · 1 skipped · Needs review: 1'],
+    [{ total_scheduled: 2, needs_review: 1, skipped: 1 }, null, '—', '1 skipped · Needs review: 1'],
+  ])('shows reviews even when everything else is done or ungraded: %j', (care_tasks, overall_pct, value, note) => {
+    const care = tiles({ compliance: { care_tasks, overall_pct } }).care;
+    expect(care).toMatchObject({ value, note, tone: 'warn' });
   });
 
   it('marks overdue equipment amber', () => {
@@ -228,10 +269,22 @@ describe('buildSummary', () => {
 
   it('reports care, alerts, nutrition and equipment', () => {
     const out = text(week({ equipment_due: [{ name: 'Trach Tube', days_overdue: 39 }] }));
-    expect(out).toContain('Care: 155 of 142 completed (88%) · 20 missed');
+    expect(out).toContain('Care: 88 of 100 completed (88%) · 12 missed · 2 skipped');
     expect(out).toContain('Alert triggers: 180');
     expect(out).toContain('Nutrition: 1,575 cal/day average against a 1,575 goal');
     expect(out).toContain('Equipment: 1 due, 1 overdue');
+  });
+
+  it.each([
+    [{ total_scheduled: 2, needs_review: 2 }, null, 'Needs review: 1 medication, 2 care tasks'],
+    [{ total_scheduled: 1, skipped: 1 }, null, '1 skipped · Needs review: 1 medication'],
+    [{ total_scheduled: 2, completed: 1, skipped: 1 }, 100, '1 of 1 completed (100%) · 1 skipped · Needs review: 1 medication'],
+    [{ total_scheduled: 2, completed: 1, missed: 1 }, 50, '1 of 2 completed (50%) · 1 missed · Needs review: 1 medication'],
+  ])('keeps disputed care separate in the share text alongside %j', (care_tasks, overall_pct, expected) => {
+    const out = text(week({ compliance: {
+      medications: { total_scheduled: 1, needs_review: 1 }, care_tasks, overall_pct,
+    } }));
+    expect(out.split('\n')).toContain(`Care: ${expected}`);
   });
 
   it('says a quiet week was quiet instead of printing blanks', () => {

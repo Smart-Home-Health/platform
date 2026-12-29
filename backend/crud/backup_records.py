@@ -19,8 +19,9 @@ Order is dependency order, except shipment self-links (wired in a second pass).
 Adding a patient table/column must update this contract and its roundtrip tests.
 Account configuration and credentials are intentionally not portable patient data.
 """
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
+from uuid import UUID
 
 from sqlalchemy import inspect as sa_inspect, or_
 
@@ -104,7 +105,7 @@ MODELS = dict([
 ])
 STREAMED = {'pulse_ox_data', 'vent_samples'}
 TABLE_NAMES = {model.__tablename__: name for name, model in MODELS.items()}
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 8
 REMINDER_SCHEDULE_TABLES = {
     'medications': 'medication_schedules',
     'care_tasks': 'care_task_schedules',
@@ -120,6 +121,7 @@ OPTIONAL_LEGACY_TABLES = frozenset({'external_alarms'})
 # These are foreign keys intentionally cleared, never retained as numeric IDs.
 CLEARED_REFERENCES = {'businesses', 'care_task_category', 'organizations'}
 EXCLUSIONS = {
+    'report_mail_settings/report_schedules': 'Mail credentials and daily deliveries are private to the source account. Set up delivery separately.',
     'accounts/users/roles/permissions/audit_log': 'Account credentials, roles and authentication audit are not transferred; match caregiver usernames and grant access separately.',
     'care_calendar_subscriptions': 'Set up new calendar credentials for the restored care profile.',
     'patient_access/organizations/organization_memberships': 'Access grants and organization ownership are not transferred.',
@@ -165,11 +167,22 @@ def gather_rows(db, patient_id, account_id):
         raise ValueError(f'Care profile {patient_id} not found in account {account_id}')
     assert_coverage()
     rows = {'patient': [patient]}
+    source_clocks = {}
     for name, model in MODELS.items():
         if name == 'patient' or name in STREAMED:
             continue
         if hasattr(model, 'patient_id'):
-            rows[name] = query(model).filter(model.patient_id == patient_id).all()
+            selected = query(model).filter(model.patient_id == patient_id)
+            if name in ('medication_logs', 'care_task_logs'):
+                selected = selected.order_by(model.id)
+            if name == 'medication_logs':
+                from crud.medication_occurrences import medication_local_candidate
+                rows[name] = []
+                for log, candidate in selected.add_columns(medication_local_candidate()):
+                    rows[name].append(log)
+                    source_clocks[log.id] = candidate
+            else:
+                rows[name] = selected.all()
         else:
             rows[name] = []
 
@@ -245,6 +258,9 @@ def gather_rows(db, patient_id, account_id):
     for name, values in rows.items():
         result[name] = [row_dict(row) for row in values]
         for row in result[name]:
+            if name == 'medication_logs':
+                # Set only the exported copy, never the attached audit record.
+                row['source_local_candidate'] = source_clocks[row['id']]
             if 'account_id' in row and row['account_id'] not in (None, account_id):
                 raise ValueError(f'Cross-account source dependency in {name}')
             if 'patient_id' in row and row['patient_id'] not in (None, patient_id):
@@ -263,7 +279,51 @@ def validate_legacy_target_tables(db, rows):
             )
 
 
-def validate_rows(rows, *, strict, patient_id, account_id):
+def _validate_detached_schedule(name, row):
+    """Accept only the match flag and timing data, never source record IDs."""
+    saved = row.get('detached_schedule')
+    if saved is None:
+        return
+    error = f'Invalid {name}.detached_schedule'
+    if row.get('schedule_id') is not None or not isinstance(saved, dict) or type(saved.get('matched')) is not bool:
+        raise ValueError(error)
+    expected = {'matched'}
+    if saved['matched']:
+        expected.add('key')
+        if name == 'medication_logs':
+            expected.update(('cron_expression', 'updated_at'))
+    if set(saved) != expected or any(not isinstance(saved[k], str) for k in expected - {'matched'}):
+        raise ValueError(error)
+    try:
+        if 'key' in saved and str(UUID(saved['key'])) != saved['key']:
+            raise ValueError(error)
+        if 'updated_at' in saved and datetime.fromisoformat(saved['updated_at']).tzinfo is None:
+            raise ValueError(error)
+    except ValueError:
+        raise ValueError(error) from None
+
+
+def _validate_source_clock(row, *, required):
+    """Accept only a plausible interpretation of the recorded wall clock."""
+    candidate = row.get('source_local_candidate')
+    stored = row.get('scheduled_time')
+    if candidate is None and (stored is None or not required):
+        return
+    try:
+        if not isinstance(candidate, datetime):
+            candidate = datetime.fromisoformat(candidate)
+        if not isinstance(stored, datetime):
+            stored = datetime.fromisoformat(stored)
+        if candidate.tzinfo is None or stored.tzinfo is not None:
+            raise ValueError
+        offset = stored.replace(tzinfo=timezone.utc) - candidate
+        if offset.microseconds or not timedelta(hours=-12) <= offset <= timedelta(hours=14):
+            raise ValueError
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError('Invalid medication_logs.source_local_candidate') from None
+
+
+def validate_rows(rows, *, strict, patient_id, account_id, schema_version=SCHEMA_VERSION):
     """Check shapes, field compatibility, scoping and relational closure before writes."""
     ids = {}
     for name, values in rows.items():
@@ -279,6 +339,10 @@ def validate_rows(rows, *, strict, patient_id, account_id):
                 raise ValueError(f'Unsupported fields in {name}: {", ".join(sorted(unknown))}; use a matching application version')
             if strict and set(row) != set(allowed):
                 raise ValueError(f'Missing fields in {name}: {", ".join(sorted(set(allowed) - set(row)))}')
+            if name in ('medication_logs', 'care_task_logs'):
+                _validate_detached_schedule(name, row)
+            if name == 'medication_logs':
+                _validate_source_clock(row, required=strict and schema_version >= 8)
             old_id = row.get('id')
             if name == 'schedule_reminders':
                 old_id = (row.get('category'), row.get('schedule_id'), row.get('scheduled_at'))
@@ -326,7 +390,7 @@ def validate_rows(rows, *, strict, patient_id, account_id):
 # export time instead of advertising an incomplete archive as a successful backup.
 EXCLUDED_PATIENT_TABLES = {'patient_access', 'readers', 'ha_entity_mappings',
                            'patient_integrations', 'user_messages', 'care_calendar_coverage_cursors',
-                           'care_calendar_subscriptions'}
+                           'care_calendar_subscriptions', 'report_schedules'}
 EXCLUDED_CHILD_TABLES = {'vent_ingested_files', 'user_message_acknowledgements', 'integration_devices'}
 
 

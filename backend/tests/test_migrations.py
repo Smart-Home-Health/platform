@@ -174,3 +174,40 @@ def test_care_profile_wording_updates_only_bundled_copy(db_session, patient, scr
     assert patient.notes == 'Family note about the patient.'
     assert permission.display_name == 'Custom label'
     assert permission.description == 'Edit care profiles'
+
+
+@pytest.mark.parametrize('bulk', [False, True])
+def test_deleting_schedule_keeps_only_matching_log_provenance(db_session, patient, bulk):
+    from datetime import datetime, timezone
+    from schemas.medication import Medication
+    from schemas.medication_log import MedicationLog
+    from schemas.medication_schedule import MedicationSchedule
+
+    at = datetime(2026, 6, 2, 3, tzinfo=timezone.utc)
+    stamps = dict(created_at=at, updated_at=at)
+    med = Medication(name='Scheduled', quantity=10, patient_id=patient.id, **stamps)
+    other = Medication(name='Unrelated', quantity=20, patient_id=patient.id, **stamps)
+    slot = MedicationSchedule(medication=med, patient_id=None, cron_expression='0 3 * * *', **stamps)
+    logs = [MedicationLog(medication=item, schedule=slot, patient_id=patient.id,
+                          administered_at=at, created_at=at, dose_amount=1, is_scheduled=True)
+            for item in (med, med, other)]
+    db_session.add_all(logs)
+    db_session.commit()
+    # Even an already-loaded collection must not unlink the rows before the DB sees them.
+    assert len(slot.administration_logs) == 3
+    if bulk:
+        db_session.query(MedicationSchedule).filter_by(id=slot.id).delete(synchronize_session=False)
+    else:
+        db_session.delete(slot)
+    db_session.commit()
+    for log in logs:
+        db_session.refresh(log)
+        assert log.schedule_id is None and log.scheduled_time is None
+        assert log.dose_amount == 1 and log.is_scheduled and log.administered_at == at
+    assert (med.quantity, other.quantity) == (10, 20)
+    assert logs[2].detached_schedule == {'matched': False}
+    saved = logs[0].detached_schedule
+    assert saved == logs[1].detached_schedule
+    assert set(saved) == {'matched', 'key', 'cron_expression', 'updated_at'}
+    assert saved['matched'] is True and saved['key'] and saved['cron_expression'] == '0 3 * * *'
+    assert datetime.fromisoformat(saved['updated_at']) == at

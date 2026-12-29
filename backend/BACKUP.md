@@ -12,6 +12,25 @@ export and restore. Older applications cannot read format 4. This importer also
 accepts formats 1–3, but reports omissions that those older archives cannot
 recover.
 
+Format 4, schema 8 preserves how the source database interpreted an older
+medication entry’s local clock, even if the destination database uses a different
+time zone. This is a possible due time, not a change to the original log. It
+still has to match the timing rule and the evidence in the record. Explicit
+UTC matches take priority over recovered times, then inferred times.
+
+As in schema 7, the last change to a medication’s timing rule is tracked
+separately from other schedule edits. As in schema 6, deleting a schedule
+records whether it matched each medication or task log. Matching entries keep
+an opaque grouping key and, for medications, the timing rule and its last edit
+time. A mismatch carries no schedule details. Restore uses source ID order for
+medication and care logs even when the archive lists them out of order.
+
+Schemas 1–7 still import. Those archives do not carry the source database’s
+clock interpretation. If the last timing change is unknown, the schedule’s
+last update remains the conservative cutoff for interpreting old local-clock
+entries. An earlier deletion may already have erased the information needed to
+verify a match or recover a missing due time.
+
 | Included | Handling |
 | --- | --- |
 | Medications, care tasks, schedules, completed and voided history | Preserve records and remap caregiver, schedule and task references. |
@@ -23,8 +42,9 @@ recover.
 | Stored documents, packing slips and original ventilator uploads | Copy payloads into fresh destination paths, verify checksums, and clean newly created files if the database restore fails. |
 
 Account credentials, users, roles, care profile access grants, reader registrations,
-pairing keys, integration credentials, MQTT settings and HA entity mappings are
-configured separately. Shared environmental history, operational messages,
+pairing keys, integration credentials, MQTT settings, HA entity mappings, SMTP
+credentials and daily report schedules are configured separately. Restoring a
+care profile never enables email delivery. Shared environmental history, operational messages,
 acknowledgements, parser dictionaries and ingest deduplication ledgers are also
 excluded. The archive manifest and restore response describe the exclusions.
 Review integration deduplication before enabling live importers.

@@ -114,7 +114,7 @@ describe('checklist rollups', () => {
       { status: 'completed' }, { status: 'on_time' }, { status: 'late' },
       { status: 'missed' }, { status: 'skipped' },
     ]);
-    expect(roll).toEqual({ total: 5, done: 3, missed: 1, skipped: 1 });
+    expect(roll).toEqual({ total: 5, done: 3, missed: 1, skipped: 1, covered: 0, needsReview: 0 });
   });
 
   it('adds medications and care tasks into one figure', () => {
@@ -122,6 +122,24 @@ describe('checklist rollups', () => {
     expect(care).toMatchObject({ total: 3, done: 1, missed: 2 });
     expect(care.meds.total).toBe(2);
     expect(care.tasks.missed).toBe(1);
+  });
+
+  it('counts conflicts separately from each group’s completion total', () => {
+    const care = careRollup({
+      medications: [{ status: 'on_time' }, { status: 'needs_review' }, { status: 'skipped' }],
+      care_tasks: [{ status: 'needs_review' }, { status: 'covered' }, { status: 'missed' }],
+    });
+    expect(care.meds).toMatchObject({ total: 2, done: 1, skipped: 1, needsReview: 1 });
+    expect(care.tasks).toMatchObject({ total: 1, missed: 1, covered: 1, needsReview: 1 });
+    expect(care).toMatchObject({ total: 3, done: 1, missed: 1, skipped: 1, covered: 1, needsReview: 2 });
+  });
+
+  it('keeps calendar coverage separate from care performed or missed in a handoff', () => {
+    const data = night({ care_checklist: { care_tasks: [
+      { status: 'completed' }, { status: 'covered' }, { status: 'missed' },
+    ] } });
+    expect(careRollup(data.care_checklist)).toMatchObject({ done: 1, total: 2, missed: 1, covered: 1 });
+    expect(buildHandoff(data)).toContain('Care: 1 of 2 completed · missed 1 care task · 1 covered by calendar');
   });
 
   it('never paints adherence red', () => {
@@ -185,6 +203,21 @@ describe('statTiles', () => {
     expect(tiles(night(), { low: 90 }).care.value).toBe('1/3');
   });
 
+  it('does not label an intentional skip as all done', () => {
+    const data = night({ care_checklist: { medications: [{ status: 'skipped' }] } });
+    expect(tiles(data).care.note).toBe('1 skipped');
+    expect(buildHandoff(data)).toContain('Care: 0 of 1 completed · 1 skipped');
+  });
+
+  it.each([
+    [[], '—', 'Needs review: 1'],
+    [[{ status: 'completed' }], '1/1', 'Needs review: 1'],
+    [[{ status: 'missed' }], '0/1', 'Needs review: 1 · 1 missed'],
+  ])('flags an unresolved dose alongside %j instead of an all-clear', (tasks, value, note) => {
+    const data = night({ care_checklist: { medications: [{ status: 'needs_review' }], care_tasks: tasks } });
+    expect(tiles(data).care).toMatchObject({ value, note, tone: 'warn' });
+  });
+
   it('calls a clean night clean', () => {
     const quiet = night({
       alerts: { total: 0, total_duration_minutes: 0, longest_duration_minutes: 0, items: [] },
@@ -220,6 +253,14 @@ describe('buildHandoff', () => {
     expect(out).toContain('Oxygen: none');
     expect(out).toContain('Care: 1 of 3 completed · missed 1 medication, 1 care task');
     expect(out).toContain('Sensor coverage: 11h 42m of 12h (98%)');
+  });
+
+  it('passes on a review-only night by category without a completion claim', () => {
+    const out = text(night({ care_checklist: {
+      medications: [{ status: 'needs_review' }],
+      care_tasks: [{ status: 'needs_review' }, { status: 'needs_review' }],
+    } }));
+    expect(out.split('\n')).toContain('Care: Needs review: 1 medication, 2 care tasks');
   });
 
   it('says outright that there were no readings rather than printing blanks', () => {

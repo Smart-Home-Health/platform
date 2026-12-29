@@ -199,6 +199,47 @@ If you run the Mosquitto add-on, this add-on requests its connection info
 (`services: mqtt:want`) so the broker host can be seeded automatically. MQTT
 topics are still managed in the app's own settings.
 
+### Email a report
+
+As an unlocked system administrator, open **Configuration → Email**. Use a
+trusted connection to the app. Enter your provider’s SMTP host, encryption
+(STARTTLS or TLS), port, sender and sign-in details. Save, then **Send test
+email** and check the sender’s inbox. The test contains no care data. No SMTP
+environment variables or add-on options are needed. The password is encrypted
+with a key derived from the installation’s signing secret. Re-enter it if the
+secret changes or you change the server or login.
+
+1. Add an email address to an active user on the same account, a provider
+   for this profile, or an account business. Users must be system administrators
+   or have direct access to this profile. View-only access is enough. Saving an
+   address **does not** grant access or sign anyone up for reports.
+2. On **Reports → Overnight**, choose the night and **Build PDF**, or open
+   **Reports → Report builder**. Adjust the local time window (up to seven
+   days), sections and numeric display. **Download PDF** works without email.
+   If the window is still in progress, the report ends at generation time.
+3. Check the profile and recipient’s address. Choose **Send now** for one copy,
+   or tick **Send daily** to repeat the window relative to each delivery date.
+   For example, select 8 pm the previous evening to 7 am and deliver at 7:05 am.
+   Confirm to start. Daily delivery uses the account time zone, not the browser’s.
+
+The add-on must be running to send. It can catch up later the same day, but
+does not retry uncertain deliveries that day. Check **Daily reports** for the
+last result or remove a schedule there. The add-on checks the recipient and the
+administrator who set up the schedule before each daily delivery. It pauses the
+schedule if the recipient’s address changes, the recipient loses access, or the
+person who set it up is no longer an administrator. To resume, remove the schedule
+and confirm a new one with an eligible recipient. Removing the SMTP settings also
+removes all daily schedules for this account.
+
+**Needs review** means the same scheduled dose or task has conflicting entries:
+one says skipped, another says given or completed. Overnight, Weekly and PDF
+reports count it once and leave it out of completion percentages and missed
+counts. Check the original entries. Reports do not change logs or inventory.
+
+Email is not an alarm service. Missing sensor readings are identified in the
+report. TLS protects the connection to the mail server, **not** the PDF in
+someone’s inbox. Share only with authorized recipients.
+
 ### Frigate cameras
 
 Open **Profile → Connections → Frigate NVR** and tap **+**. Health Hub detects

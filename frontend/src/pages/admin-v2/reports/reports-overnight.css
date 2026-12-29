@@ -164,7 +164,7 @@
   font-size: 10.5px;
   letter-spacing: 0.06em;
   color: var(--rpt-text-3);
-  white-space: nowrap;
+  text-align: right;
 }
 .ovn-group-count .miss { color: var(--rpt-alarm); }
 .ovn-items { display: flex; flex-direction: column; padding: 0 0.8rem 0.7rem; gap: 0.35rem; }
@@ -237,4 +237,11 @@
   text-transform: uppercase;
   color: var(--rpt-ok);
   text-align: center;
+}
+
+@media print {
+  /* Only the disclosure arrow is a direct SVG; keep the category icon. */
+  .ovn-head button, .ovn-group-head > svg, .ovn .rpt-icon-btn, .ovn-shared {
+    display: none;
+  }
 }

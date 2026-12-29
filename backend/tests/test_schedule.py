@@ -610,6 +610,76 @@ def test_recording_requires_writable_profile_and_category(
     assert limited_client.delete(undo).json() == {"success": True}
 
 
+@pytest.mark.parametrize("dose", [0, 1], ids=["skip", "given"])
+def test_direct_medication_entry_checks_schedule_before_stock_or_log(
+    admin_client, db_session, patient, recording_schedules, monkeypatch, dose,
+):
+    from crud.patients import create_patient
+    from crud.settings import save_setting
+    from schemas.medication import Medication
+    from schemas.medication_log import MedicationLog
+
+    due = datetime(2026, 6, 2, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr("utils.early_administration.utc_now", lambda: due + timedelta(minutes=1))
+    sibling = create_patient(db_session, dict(first_name="Sibling", last_name="Test", account_id=patient.account_id))
+    slot = recording_schedules["medication"]
+    shared = slot.medication
+    shared.patient_id = None
+    other = Medication(name="Other", quantity=10, patient_id=patient.id, account_id=patient.account_id,
+                       created_at=due, updated_at=due)
+    db_session.add(other)
+    db_session.commit()
+    save_setting(db_session, "current_patient_id", sibling.id, data_type="integer")
+
+    def post(med, **fields):
+        return admin_client.post(f"/api/medications/{med.id}/administer", json={
+            "dose_amount": dose, "schedule_id": slot.id, "scheduled_time": due.isoformat(),
+            "administered_at": due.isoformat(), **fields,
+        })
+
+    for med, fields in [
+        (other, {"patient_id": patient.id}), (shared, {"patient_id": sibling.id}),
+        (shared, {"patient_id": sibling.id, "scheduled_time": None}),
+        (shared, {}), (shared, {"patient_id": patient.id, "schedule_id": 0}),
+    ]:
+        response = post(med, **fields)
+        db_session.refresh(med)
+        assert (response.status_code, med.quantity, db_session.query(MedicationLog).count()) == (400, 10, 0)
+
+    # Shared medication on a specific profile, then a shared schedule and legacy profile fallback.
+    assert post(shared, patient_id=patient.id).status_code == 200
+    slot.patient_id = None
+    db_session.commit()
+    assert post(shared).status_code == 200
+    db_session.refresh(shared)
+    assert shared.quantity == 10 - 2 * dose
+    assert {log.patient_id for log in db_session.query(MedicationLog)} == {patient.id, sibling.id}
+
+
+def test_direct_medication_entry_checks_profile_and_permissions(
+    db_session, patient, recording_schedules, limited_client, limited_user,
+):
+    from schemas.medication_log import MedicationLog
+    from schemas.patient import AccessLevel
+
+    med = recording_schedules["medication"].medication
+    path = f"/api/medications/{med.id}/administer"
+    payload = {"patient_id": patient.id, "dose_amount": 1}
+    assert limited_client.post(path, json=payload).status_code == 403
+    grant = _recording_grant(db_session, limited_user, patient, "medications.administer", AccessLevel.VIEWER)
+    assert limited_client.post(path, json=payload).status_code == 403
+    grant.is_active = False
+    db_session.commit()
+    assert limited_client.post(path, json=payload).status_code == 404
+    db_session.refresh(med)
+    assert med.quantity == 10 and db_session.query(MedicationLog).count() == 0
+    grant.is_active = True
+    grant.access_level = AccessLevel.CAREGIVER
+    db_session.commit()
+    assert limited_client.post(path, json=payload).status_code == 200
+    assert db_session.query(MedicationLog).one().patient_id == patient.id
+
+
 def test_bulk_recording_preflights_all_profiles_and_categories(
     patient, db_session, recording_schedules, limited_client, limited_user,
 ):

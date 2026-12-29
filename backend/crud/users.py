@@ -25,6 +25,7 @@ import logging
 
 from models.users import User, Role, Permission, AuditLog, user_roles, role_permissions, Organization, OrganizationMembership, OrganizationType, Account
 from security_config import LOGIN_LOCKOUT_THRESHOLD, LOGIN_LOCKOUT_MINUTES
+from utils.datetime_utils import make_utc
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +83,8 @@ def create_user(
     role_ids: List[int] = None,
     organization_id: Optional[int] = None,
     auto_assign_default_org: bool = True,
-    force_password_reset: bool = True
+    force_password_reset: bool = True,
+    *, account_id: Optional[int] = None,
 ) -> User:
     """Create a new user with hashed password.
 
@@ -95,6 +97,7 @@ def create_user(
     pin_hash = bcrypt.hashpw(pin.encode('utf-8'), bcrypt.gensalt()).decode('utf-8') if pin else None
 
     user = User(
+        account_id=account_id,
         username=username,
         email=email,
         full_name=full_name,
@@ -148,7 +151,8 @@ def update_user(
     full_name: Optional[str] = None,
     email: Optional[str] = None,
     is_active: Optional[bool] = None,
-    role_ids: Optional[List[int]] = None
+    role_ids: Optional[List[int]] = None,
+    *, clear_email: bool = False,
 ) -> Optional[User]:
     """Update user information"""
     user = get_user_by_id(db, user_id)
@@ -157,18 +161,22 @@ def update_user(
     
     if full_name is not None:
         user.full_name = full_name
-    if email is not None:
+    if email is not None or clear_email:
         user.email = email
     if is_active is not None:
         user.is_active = is_active
     
-    # Update roles if provided
     if role_ids is not None:
-        # Remove all existing roles
-        db.execute(delete(user_roles).where(user_roles.c.user_id == user_id))
-        # Assign new roles
-        for role_id in role_ids:
-            assign_role_to_user(db, user_id, role_id)
+        # Preserve retained assignments and their deadlines. Even a stale form
+        # echoing an expired role shouldn't renew it; use an explicit grant for that.
+        requested = set(role_ids)
+        for_user = user_roles.c.user_id == user_id
+        assigned = {rid for rid, in db.query(user_roles.c.role_id).filter(for_user)}
+        removed = {role.id for role in user.roles} - requested
+        if removed:
+            db.execute(delete(user_roles).where(for_user, user_roles.c.role_id.in_(removed)))
+        for role_id in requested - assigned:
+            db.execute(insert(user_roles).values(user_id=user_id, role_id=role_id))
     
     user.updated_at = datetime.utcnow()
     db.commit()
@@ -340,14 +348,10 @@ def reset_account_failed_login(db: Session, account_id: int):
 
 
 def has_any_admin_user(db: Session) -> bool:
-    """Check if any admin user exists (for first-run detection)"""
-    admin_count = db.query(User).filter(
-        or_(
-            User.is_system_admin == True,
-            User.roles.any(Role.name == 'system_admin')
-        )
-    ).count()
-    return admin_count > 0
+    """First-run detection only: an expired assignment must not reopen setup."""
+    assigned = db.query(user_roles.c.user_id).join(Role, Role.id == user_roles.c.role_id).filter(
+        Role.name == 'system_admin')
+    return db.query(User.id).filter(or_(User.is_system_admin.is_(True), User.id.in_(assigned))).first() is not None
 
 
 # ==================== Role Operations ====================
@@ -402,6 +406,8 @@ def create_role(
 def assign_role_to_user(db: Session, user_id: int, role_id: int, expires_at: Optional[datetime] = None) -> bool:
     """Assign a role to a user"""
     try:
+        if expires_at is not None:
+            expires_at = make_utc(expires_at).replace(tzinfo=None)
         stmt = insert(user_roles).values(
             user_id=user_id,
             role_id=role_id,

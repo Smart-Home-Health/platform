@@ -33,7 +33,9 @@ export const STATUS_TONE = {
   on_time: 'ok',
   late: 'warn',
   missed: 'warn',
+  needs_review: 'warn',
   skipped: 'muted',
+  covered: 'muted',
 };
 
 export function formatClock(hour) {
@@ -99,7 +101,10 @@ export function checklistRollup(items) {
   const done = list.filter(i => DONE_STATUSES.includes(i.status)).length;
   const missed = list.filter(i => i.status === 'missed').length;
   const skipped = list.filter(i => i.status === 'skipped').length;
-  return { total: list.length, done, missed, skipped };
+  // Calendar plans and contradictory logs have no settled outcome.
+  const covered = list.filter(i => i.status === 'covered').length;
+  const needsReview = list.filter(i => i.status === 'needs_review').length;
+  return { total: list.length - covered - needsReview, done, missed, skipped, covered, needsReview };
 }
 
 export function careRollup(checklist) {
@@ -111,7 +116,19 @@ export function careRollup(checklist) {
     total: meds.total + tasks.total,
     done: meds.done + tasks.done,
     missed: meds.missed + tasks.missed,
+    skipped: meds.skipped + tasks.skipped,
+    covered: meds.covered + tasks.covered,
+    needsReview: meds.needsReview + tasks.needsReview,
   };
+}
+
+function careNote(care) {
+  const notes = [];
+  if (care.needsReview) notes.push(`Needs review: ${care.needsReview}`);
+  if (care.missed) notes.push(`${care.missed} missed`);
+  else if (care.skipped) notes.push(`${care.skipped} skipped`);
+  else if (care.covered) notes.push(`${care.covered} covered`);
+  return notes.join(' · ') || (care.total ? 'All done' : 'None scheduled');
 }
 
 /* The span the scheduled items actually fall in — "scheduled between 9 PM and
@@ -194,12 +211,19 @@ export function statTiles(data, alarms = {}) {
     {
       key: 'care',
       label: 'Care completed',
-      value: `${care.done}/${care.total}`,
-      note: care.missed ? `${care.missed} missed` : 'All done',
+      value: !care.total && (care.covered || care.needsReview) ? '—' : `${care.done}/${care.total}`,
+      note: careNote(care),
       // Adherence is never red on this page.
-      tone: care.total === 0 ? null : care.done === care.total ? 'ok' : 'warn',
+      tone: care.needsReview || care.done < care.total ? 'warn' : care.total ? 'ok' : null,
     },
   ];
+}
+
+export function careBreakdown(meds, tasks) {
+  const parts = [];
+  if (meds) parts.push(`${meds} medication${meds === 1 ? '' : 's'}`);
+  if (tasks) parts.push(`${tasks} care task${tasks === 1 ? '' : 's'}`);
+  return parts.join(', ');
 }
 
 /* A shift handoff, as text. Deliberately plain: it gets pasted into a message
@@ -232,11 +256,14 @@ export function buildHandoff(data, { patientName, startHour, endHour } = {}) {
     ? `Oxygen: ${formatMinutes(oxygen.total_minutes)}${oxygen.highest_flow ? ` · peak ${oxygen.highest_flow}L` : ''}`
     : 'Oxygen: none');
 
-  if (care.total) {
-    const missed = [];
-    if (care.meds.missed) missed.push(`${care.meds.missed} medication${care.meds.missed === 1 ? '' : 's'}`);
-    if (care.tasks.missed) missed.push(`${care.tasks.missed} care task${care.tasks.missed === 1 ? '' : 's'}`);
-    lines.push(`Care: ${care.done} of ${care.total} completed${missed.length ? ` · missed ${missed.join(', ')}` : ''}`);
+  if (care.total || care.covered || care.needsReview) {
+    const parts = [];
+    if (care.total) parts.push(`${care.done} of ${care.total} completed`);
+    if (care.missed) parts.push(`missed ${careBreakdown(care.meds.missed, care.tasks.missed)}`);
+    if (care.skipped) parts.push(`${care.skipped} skipped`);
+    if (care.covered) parts.push(`${care.covered} covered by calendar`);
+    if (care.needsReview) parts.push(`Needs review: ${careBreakdown(care.meds.needsReview, care.tasks.needsReview)}`);
+    lines.push(`Care: ${parts.join(' · ')}`);
   }
 
   const symptoms = data?.symptoms || [];

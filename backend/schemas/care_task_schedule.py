@@ -44,4 +44,5 @@ class CareTaskSchedule(Base):
     # Relationships
     care_task = relationship('CareTask', back_populates='schedules')
     patient = relationship('Patient', foreign_keys=[patient_id])
-    completion_logs = relationship('CareTaskLog', back_populates='schedule')
+    # The delete trigger needs the original FK, even for already-loaded logs.
+    completion_logs = relationship('CareTaskLog', back_populates='schedule', passive_deletes='all')
